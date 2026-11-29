@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticatedRoute } from '@/lib/ai-route';
-import { AIError, callAI, MAX_MESSAGE_LENGTH, parseChatResponse, readResponse } from '@/lib/ai-backend.mjs';
+import { AIError, MAX_MESSAGE_LENGTH, sendAIMessage, streamAIMessage } from '@/lib/ai-backend.mjs';
 
 export const POST = authenticatedRoute(async (request, body, userId) => {
   if (typeof body.conversationId !== 'string' || !body.conversationId.trim() || body.conversationId.length > 200) {
@@ -11,11 +11,24 @@ export const POST = authenticatedRoute(async (request, body, userId) => {
   }
   // Send the actual user text. Model instructions and retrieval belong in the AI service.
 
-
-  const payload = await callAI('/chat/stream', {
+  const options = {
     userId,
-    body: { conversation_id: body.conversationId, message: body.message.trim() },
+    conversationId: body.conversationId,
+    message: body.message.trim(),
     signal: request.signal,
-  }, async (response) => parseChatResponse(await readResponse(response), response.headers.get('content-type') ?? ''));
+  };
+  if (body.stream === true) {
+    // Failures before the answer starts throw here and become normal JSON errors.
+    // Failures after it starts are sent as an "error" event inside the stream.
+    const stream = await streamAIMessage(options);
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'application/x-ndjson; charset=utf-8',
+        'Cache-Control': 'no-store, no-transform',
+        'X-Accel-Buffering': 'no',
+      },
+    });
+  }
+  const payload = await sendAIMessage(options);
   return NextResponse.json(payload);
 });

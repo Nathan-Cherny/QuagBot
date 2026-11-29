@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { AIError, callAI, createAIConversation, listAIConversations, listAIMessages, parseChatResponse, readResponse } from '../src/lib/ai-backend.mjs';
+import { AIError, callAI, createAIConversation, listAIConversations, listAIMessages, parseChatResponse, readResponse, sendAIMessage, streamAIMessage, uploadAIDocument } from '../src/lib/ai-backend.mjs';
 
 const completion = 'data: {"status":"completed","response":{"reply":"Washington commanded the Continental Army."}}\n\n';
 
@@ -45,7 +45,7 @@ test('local HTTP integration: forwards identity and conversation, handles retrie
       if (failCreate) { failCreate = false; res.writeHead(503); res.end('private internal error'); return; }
       res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end('{"id":"backend-conversation-1"}');
-    } else if (req.url === '/chat/stream') {
+    } else if (req.url === '/chat') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write(': heartbeat\n\n');
       res.end(completion);
@@ -72,17 +72,18 @@ test('local HTTP integration: forwards identity and conversation, handles retrie
   });
   const chatOptions = { ...options, body: { conversation_id: conversation.id, message: 'Who was Washington?' } };
   for (const message of ['Who was Washington?', 'Tell me more']) {
-    const reply = await callAI('/chat/stream', { ...chatOptions, body: { ...chatOptions.body, message } }, async (res) => parseChatResponse(await readResponse(res), res.headers.get('content-type')));
+    const reply = await sendAIMessage({ userId: options.userId, conversationId: conversation.id, message });
     assert.match(reply.reply, /Washington/);
   }
-  assert.deepEqual(requests.filter((request) => request.path === '/chat/stream').map((request) => request.body.conversation_id), [conversation.id, conversation.id]);
+  assert.deepEqual(requests.filter((request) => request.path === '/chat').map((request) => request.body.conversation_id), [conversation.id, conversation.id]);
+  assert.ok(!requests.some((request) => request.path === '/chat/stream'));
   assert.equal(requests[3].userId, options.userId);
   assert.equal(requests[3].body.message, 'Who was Washington?');
   await assert.rejects(callAI('/missing', options, readResponse), /404/);
   await assert.rejects(callAI('/slow', { ...options, timeoutMs: 50 }, readResponse), (error) => error.status === 504);
   const controller = new AbortController();
   controller.abort();
-  await assert.rejects(callAI('/chat/stream', { ...chatOptions, signal: controller.signal }, readResponse), (error) => error.status === 499);
+  await assert.rejects(callAI('/chat', { ...chatOptions, signal: controller.signal }, readResponse), (error) => error.status === 499);
 });
 
 test('history GET requests forward identity with no body and validate responses', async (t) => {
@@ -95,7 +96,8 @@ test('history GET requests forward identity with no body and validate responses'
     res.writeHead(200, { 'Content-Type': 'application/json' });
     if (req.headers['x-user-id'] === 'bad-schema') { res.end('{}'); return; }
     res.end(JSON.stringify(req.url === '/conversations' ? [
-      { id: 'server-id', title: 'Saved chat', updated_at: '2026-11-03T12:00:00Z' },
+      { id: 'server-id', domain: 'education', title: 'Saved chat', updated_at: '2026-11-03T12:00:00Z' },
+      { id: 'medical-id', domain: 'medical', title: 'Other domain' },
     ] : [{ id: 'message-id', role: 'assistant', content: 'Saved answer', status: 'completed' }]));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -105,7 +107,7 @@ test('history GET requests forward identity with no body and validate responses'
     if (previous === undefined) delete process.env.AI_API_URL; else process.env.AI_API_URL = previous;
     server.closeAllConnections(); server.close();
   });
-  assert.equal((await listAIConversations({ userId: 'verified-user' }))[0].id, 'server-id');
+  assert.deepEqual((await listAIConversations({ userId: 'verified-user' })).map((chat) => chat.id), ['server-id']);
   assert.equal((await listAIMessages({ userId: 'verified-user', conversationId: 'server-id' }))[0].content, 'Saved answer');
   assert.ok(requests.every((request) => request.method === 'GET' && request.body === '' && request.userId === 'verified-user'));
   assert.equal(requests[1].path, '/conversations/server-id/messages');
@@ -113,7 +115,7 @@ test('history GET requests forward identity with no body and validate responses'
   await assert.rejects(listAIMessages({ userId: 'bad-schema', conversationId: 'server-id' }), /invalid messages/);
   const unavailable = (error) => error.status === 404 && /no longer available for your account/.test(error.message) && !/try again/i.test(error.message);
   await assert.rejects(listAIMessages({ userId: 'missing-conversation', conversationId: 'server-id' }), unavailable);
-  await assert.rejects(callAI('/chat/stream', { userId: 'missing-conversation', body: {} }, readResponse), unavailable);
+  await assert.rejects(callAI('/chat', { userId: 'missing-conversation', body: {} }, readResponse), unavailable);
 });
 
 test('missing backend configuration fails explicitly', async () => {
@@ -137,7 +139,7 @@ test('maintenance prevents any outgoing backend request', async (t) => {
     else process.env.AI_MAINTENANCE_MODE = previous;
   });
   const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Must not contact AI'); });
-  await assert.rejects(callAI('/chat/stream', { userId: 'user', body: {} }, readResponse), (error) => error.status === 503);
+  await assert.rejects(callAI('/chat', { userId: 'user', body: {} }, readResponse), (error) => error.status === 503);
   assert.equal(fetch.mock.callCount(), 0);
 });
 
@@ -149,5 +151,144 @@ test('rate limits preserve status and Retry-After', async (t) => {
     else process.env.AI_API_URL = previous;
   });
   t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 429, headers: { 'Retry-After': '90' } }));
-  await assert.rejects(callAI('/chat/stream', { userId: 'user', body: {} }, readResponse), (error) => error.status === 429 && error.retryAfter === 90);
+  await assert.rejects(callAI('/chat', { userId: 'user', body: {} }, readResponse), (error) => error.status === 429 && error.retryAfter === 90);
+});
+
+ test('current backend status events surface failed generation instead of a missing conversation', () => {
+  const stream = 'event: status\ndata: {"status":"received","response":null}\n\n'
+    + 'event: status\ndata: {"status":"generating","response":null}\n\n'
+    + 'event: status\ndata: {"status":"failed","message":"The response could not be generated.","response":null}\n\n';
+  assert.throws(() => parseChatResponse(stream), (error) => error.status === 502 && /could not complete/.test(error.message));
+});
+
+const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+const statuses = sse('status', { status: 'received', response: null }) + sse('status', { status: 'generating', response: null });
+
+async function readEvents(stream) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const events = [];
+  let buffer = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) if (line) events.push(JSON.parse(line));
+  }
+  return events;
+}
+
+async function withBackend(t, handler) {
+  const server = createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const previous = process.env.AI_API_URL;
+  process.env.AI_API_URL = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_API_URL; else process.env.AI_API_URL = previous;
+    server.closeAllConnections(); server.close();
+  });
+}
+
+test('streamAIMessage forwards deltas as they arrive, before the backend finishes', async (t) => {
+  let finish;
+  const finished = new Promise((resolve) => { finish = resolve; });
+  await withBackend(t, (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    // Split an event across two writes to prove partial blocks are buffered.
+    const first = sse('delta', { delta: 'General Howe ' });
+    res.write(statuses + first.slice(0, 20));
+    setTimeout(() => res.write(first.slice(20) + sse('delta', { delta: 'was British.' })), 10);
+    finished.then(() => res.end(sse('status', { status: 'completed', response: { reply: 'General Howe was British.' } }) + 'data: [DONE]\n\n'));
+  });
+  const stream = await streamAIMessage({ userId: 'user', conversationId: 'c1', message: 'Who was Howe?' });
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const seen = [];
+  let buffer = '';
+  while (seen.length < 2) {
+    const { done, value } = await reader.read();
+    assert.ok(!done, 'stream ended before deltas arrived');
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) if (line) seen.push(JSON.parse(line));
+  }
+  // The backend has not completed yet, but both deltas are already available.
+  assert.deepEqual(seen, [{ type: 'delta', text: 'General Howe ' }, { type: 'delta', text: 'was British.' }]);
+  finish();
+  const rest = await readEvents(new ReadableStream({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode(buffer));
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        controller.enqueue(value);
+      }
+      controller.close();
+    },
+  }));
+  assert.deepEqual(rest, [{ type: 'done', reply: 'General Howe was British.' }]);
+});
+
+test('streamAIMessage reports mid-answer failures as an error event and early failures as rejections', async (t) => {
+  await withBackend(t, (req, res) => {
+    if (req.headers['x-user-id'] === 'missing') { res.writeHead(404); res.end('nope'); return; }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write(sse('delta', { delta: 'Partial ' }));
+    setTimeout(() => res.end(sse('status', { status: 'failed', response: null })), 10);
+  });
+  const events = await readEvents(await streamAIMessage({ userId: 'user', conversationId: 'c1', message: 'Hi' }));
+  assert.deepEqual(events[0], { type: 'delta', text: 'Partial ' });
+  assert.equal(events[1].type, 'error');
+  assert.equal(events[1].status, 502);
+  assert.match(events[1].message, /could not complete/);
+  await assert.rejects(streamAIMessage({ userId: 'missing', conversationId: 'c1', message: 'Hi' }), (error) => error.status === 404);
+});
+
+test('streamAIMessage errors when the backend ends without a completed answer, and wraps JSON replies', async (t) => {
+  await withBackend(t, (req, res) => {
+    if (req.headers['x-user-id'] === 'json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"reply":"Plain answer"}'); return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.end(sse('delta', { delta: 'Cut off' }));
+  });
+  const events = await readEvents(await streamAIMessage({ userId: 'user', conversationId: 'c1', message: 'Hi' }));
+  assert.equal(events.at(-1).type, 'error');
+  assert.match(events.at(-1).message, /ended without an answer/);
+  assert.deepEqual(await readEvents(await streamAIMessage({ userId: 'json', conversationId: 'c1', message: 'Hi' })), [{ type: 'done', reply: 'Plain answer' }]);
+});
+
+test('parseChatResponse ignores delta events and still returns the completed reply', () => {
+  const stream = statuses + sse('delta', { delta: 'Hello' }) + sse('status', { status: 'completed', response: { reply: 'Hello' } });
+  assert.deepEqual(parseChatResponse(stream), { reply: 'Hello' });
+});
+
+test('uploadAIDocument sends multipart/form-data to /uploadedu with the verified user id', async (t) => {
+  let seen;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    seen = { method: req.method, path: req.url, userId: req.headers['x-user-id'], contentType: req.headers['content-type'], body: Buffer.concat(chunks).toString('latin1') };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"status":"ok"}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const previous = process.env.AI_API_URL;
+  process.env.AI_API_URL = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_API_URL; else process.env.AI_API_URL = previous;
+    server.closeAllConnections(); server.close();
+  });
+  const file = new File(['%PDF-1.4 test'], 'notes.pdf', { type: 'application/pdf' });
+  assert.deepEqual(await uploadAIDocument({ userId: 'verified-supabase-user', files: [file, new File(['%PDF-1.4 two'], 'two.pdf', { type: 'application/pdf' })] }), { status: 'ok' });
+  assert.equal(seen.method, 'POST');
+  assert.equal(seen.path, '/uploadedu');
+  assert.equal(seen.userId, 'verified-supabase-user');
+  assert.match(seen.contentType, /^multipart\/form-data; boundary=/);
+  assert.match(seen.body, /name="files"; filename="notes\.pdf"/);
+  assert.match(seen.body, /name="files"; filename="two\.pdf"/);
+  assert.match(seen.body, /%PDF-1\.4 test/);
 });

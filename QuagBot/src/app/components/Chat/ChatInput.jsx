@@ -3,6 +3,7 @@ import { Mic, MicOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { checkAndDecrease } from "./RateWarning";
 
+import UploadPDFButton, { UploadPDFDialog } from './UploadPDF';
 
 function appendTranscript(current, transcript) {
   if (!transcript) return current;
@@ -10,8 +11,9 @@ function appendTranscript(current, transcript) {
   return `${current}${separator}${transcript}`;
 }
 
-function ChatInput({ onSend, disabled }) {
+function ChatInput({ onSend, disabled, onUpload }) {
   const [value, setValue] = useState('');
+  const [userPDFOpen, setUserPDFOpen] = useState(false)
   const [interimTranscript, setInterimTranscript] = useState('');
 
   // States to track if speech recognition is active
@@ -118,7 +120,7 @@ function ChatInput({ onSend, disabled }) {
     }
   }
 
-//Speech recognition functions
+  //Speech recognition functions
   function commitInterimTranscript() {
     const transcript = interimTranscriptRef.current;
     if (!transcript) return;
@@ -231,45 +233,51 @@ function ChatInput({ onSend, disabled }) {
     startRecognition();
   }
 
+  // Upload progress and results are shown by ChatWindow (see UploadStatus).
+  function onFileUpload(files) {
+    onUpload?.(files);
+  }
+
   return (
     <div className="border-t border-border bg-surface p-space-4">
-      <div className="flex items-end gap-space-2">
-      <textarea
-        ref={textareaRef}
-        aria-label="Chat message"
-        className="max-h-[160px] min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
-        placeholder="Send a message..."
-        rows={1}
-        maxLength={10000}
-        value={draftValue}
-        onChange={(event) => {
-          selectionRef.current = null;
-          setValue(event.target.value);
-          setInterimTranscript('');
-          interimTranscriptRef.current = '';
-        }}
-        onKeyDown={handleKeyDown}
-      />
-      
-      {/* Button to start and stop speech recognition */}
-      <button
-        type="button"
-        className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none ${
-          isListening
+      <div className="flex items-center gap-space-2">
+        <UploadPDFButton setUserPDFOpen={setUserPDFOpen} />
+        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen} onSubmit={onFileUpload} />
+        <textarea
+          ref={textareaRef}
+          aria-label="Chat message"
+          className="max-h-40 min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
+          placeholder="Send a message..."
+          rows={1}
+          maxLength={10000}
+          value={draftValue}
+          onChange={(event) => {
+            selectionRef.current = null;
+            setValue(event.target.value);
+            setInterimTranscript('');
+            interimTranscriptRef.current = '';
+          }}
+          onKeyDown={handleKeyDown}
+        />
+
+        {/* Button to start and stop speech recognition */}
+        <button
+          type="button"
+          className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none ${isListening
             ? 'bg-red-600 text-white'
             : 'bg-navbar-bg text-text hover:brightness-95'
-        } disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
-        onClick={toggleSpeechRecognition}
-        disabled={disabled && !isListening}
-        aria-label={isListening ? 'Stop dictation' : 'Start dictation'}
-        aria-pressed={isListening}
-      >
-        {isListening ? (
-          <MicOff size={18} aria-hidden="true" />
-        ) : (
-          <Mic size={18} aria-hidden="true" />
-        )}
-      </button>
+            } disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
+          onClick={toggleSpeechRecognition}
+          disabled={disabled && !isListening}
+          aria-label={isListening ? 'Stop dictation' : 'Start dictation'}
+          aria-pressed={isListening}
+        >
+          {isListening ? (
+            <MicOff size={18} aria-hidden="true" />
+          ) : (
+            <Mic size={18} aria-hidden="true" />
+          )}
+        </button>
 
       <button
         type="button"

@@ -10,7 +10,9 @@ export function authenticatedRoute(handler) {
       const userId = data?.claims?.sub;
       if (error || !userId) return NextResponse.json({ error: 'Please sign in again to use AI chat.' }, { status: 401 });
       let body = {};
-      if (request.method !== 'GET') {
+      // Multipart uploads are read by the handler itself (request.formData()).
+      const isMultipart = request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data');
+      if (request.method !== 'GET' && !isMultipart) {
         try { body = await request.json(); }
         catch { throw new AIError('Send a valid JSON request.', 400); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AIError('Send a valid request object.', 400);

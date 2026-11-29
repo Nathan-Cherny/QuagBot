@@ -17,6 +17,7 @@ import {
   rowValueConnect,
 } from "../components/ui/styles";
 import { createClient } from "@/lib/supabase/client";
+import { setTeacherMode } from "@/lib/teacherMode";
 
 function Profile() {
   const [user, setUser] = useState(null);
@@ -26,9 +27,12 @@ function Profile() {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) return;
+      console.log(`USER ID: ${data.user.id}`)
       setUser({
         name: data.user.user_metadata?.display_name ?? "Student",
         email: data.user.email,
+        role: data.user.user_metadata?.account_type,
+        teacherShareCode: data.user.user_metadata?.teacher_share_code,
         connectedTeacher: null, // TODO: load from the classrooms table
       });
     });
@@ -36,12 +40,13 @@ function Profile() {
 
   async function handleLogout() {
     await createClient().auth.signOut();
+    setTeacherMode(false);
     router.push("/login");
     router.refresh();
   }
 
   if (!user) {
-    return <PageWrapper basic><p>Loading…</p></PageWrapper>;
+    return <PageWrapper basic><p className="text-center">Loading…</p></PageWrapper>;
   }
 
   return (
@@ -59,22 +64,31 @@ function Profile() {
             <span className={rowValue}>{user.email}</span>
           </div>
 
-          <div className={cardRow}>
-            <span className={rowLabel}>Connected teacher</span>
-            <span className={rowValueConnect}>
-              {user.connectedTeacher ?? "Not connected"}
-              {!user.connectedTeacher && (
-                <button
-                  type="button"
-                  className={iconButton}
-                  title="Connect to your teacher"
-                  aria-label={"Connect"}
-                >
-                  <PlugZap size={16} />
-                </button>
-              )}
-            </span>
-          </div>
+          {user.role === "teacher" && (
+            <div className={cardRow}>
+              <span className={rowLabel}>Teacher share code</span>
+              <span className={rowValue}>{user.teacherShareCode ?? "Unavailable"}</span>
+            </div>
+          )}
+
+          {user.role !== "teacher" && (
+            <div className={cardRow}>
+              <span className={rowLabel}>Connected teacher</span>
+              <span className={rowValueConnect}>
+                {user.connectedTeacher ?? "Not connected"}
+                {!user.connectedTeacher && (
+                  <button
+                    type="button"
+                    className={iconButton}
+                    title="Connect to your teacher"
+                    aria-label={"Connect"}
+                  >
+                    <PlugZap size={16} />
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className={buttonStack}>
