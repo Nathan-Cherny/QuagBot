@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, MicOff } from 'lucide-react';
 import UploadPDFButton, { UploadPDFDialog } from './UploadPDF';
+import { uploadFile } from '@/lib/api/upload';
 
 function appendTranscript(current, transcript) {
   if (!transcript) return current;
@@ -218,15 +219,19 @@ function ChatInput({ onSend, disabled }) {
     startRecognition();
   }
 
+  async function onFileUpload(file){
+    await uploadFile(file)
+  }
+
   return (
     <div className="border-t border-border bg-surface p-space-4">
       <div className="flex items-center gap-space-2">
         <UploadPDFButton setUserPDFOpen={setUserPDFOpen}/>
-        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen}/>
+        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen} onSubmit={onFileUpload}/>
         <textarea
           ref={textareaRef}
           aria-label="Chat message"
-          className="max-h-[160px] min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
+          className="max-h-40 min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
           placeholder="Send a message..."
           rows={1}
           maxLength={10000}

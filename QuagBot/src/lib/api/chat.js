@@ -108,3 +108,9 @@ export async function deleteConversation(conversationId, options) {
   if (/*typeof data?.deleted !== true*/ false) throw new Error("Conversation could not be deleted.");
   return data
 }
+
+export async function uploadFile(file, options) {
+  const data = await request('/api/upload', { ...options, method: 'POST', body: { file } });
+  // some sort of catch here
+  return data;
+}
