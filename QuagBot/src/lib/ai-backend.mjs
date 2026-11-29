@@ -204,7 +204,10 @@ function singleReplyStream(reply) {
 // With `streaming: true`, consume may return a value that is still being read
 // (such as a stream); the timeout and abort wiring then stay in place until
 // consume's result calls `cleanup()`. Otherwise cleanup runs on return.
-export async function callAI(path, { userId, body, signal, timeoutMs = 60000, method = 'POST', streaming = false }, consume) {
+// Pass `formData` instead of `body` to send multipart/form-data (file uploads).
+// Content-Type is deliberately left unset in that case: fetch adds it together
+// with the multipart boundary, and a hand-written header would break the upload.
+export async function callAI(path, { userId, body, formData, signal, timeoutMs = 60000, method = 'POST', streaming = false }, consume) {
   if (process.env.AI_MAINTENANCE_MODE === 'true') {
     throw new AIError('AI chat is temporarily unavailable. You can still view your saved chats and continue with limited capabilities.', 503, 60);
   }
@@ -254,13 +257,14 @@ export async function callAI(path, { userId, body, signal, timeoutMs = 60000, me
   try {
     const response = await fetch(`${base.href.replace(/\/$/, "")}${path}`, {
       method,
-      headers: { "Content-Type": "application/json", "X-User-ID": userId },
-      body: method === "GET" ? undefined : JSON.stringify(body),
+      headers: formData
+        ? {"X-Developer-Key": process.env.DEVELOPER_KEY}
+        : { "Content-Type": "application/json", "X-User-ID": userId },
+      body: formData ?? (method === "GET" ? undefined : JSON.stringify(body)),
       signal: controller.signal,
       cache: "no-store",
     });
     if (!response.ok) {
-
       console.log(
         `${base.href.replace(/\/$/, "")}${path} \n ${JSON.stringify(body)} ${method}`,
       );
@@ -274,6 +278,9 @@ export async function callAI(path, { userId, body, signal, timeoutMs = 60000, me
           "This conversation is no longer available for your account. Any locally saved messages are kept. Start a new chat to continue.",
           404,
         );
+      }
+      if (response.status === 413) {
+        throw new AIError("That file is too large for the AI service.", 413);
       }
       if (response.status === 429 || response.status === 503) {
         const raw = response.headers.get('retry-after');
@@ -367,6 +374,36 @@ export function streamAIMessage({ userId, conversationId, message, signal }) {
     }
     return chatEventStream(response, controls);
   });
+}
+
+// Backend upload endpoint (POST /uploadedu, multipart/form-data).
+export const UPLOAD_PATH = "/uploadedu";
+// The backend takes a list: repeat the "files" field once per file.
+export const UPLOAD_FIELD = "files";
+// Cloud Run rejects HTTP/1 requests over 32 MiB, so stay under that.
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+export function uploadAIDocument({ files, signal }) {
+  const formData = new FormData();
+  const developerKey = process.env.DEVELOPER_KEY
+
+  for (const file of [].concat(files)) {
+    formData.append(UPLOAD_FIELD, file, file.name || "upload.pdf");
+  }
+
+  return callAI(
+    UPLOAD_PATH,
+    { developerKey, formData, signal, timeoutMs: 120000 },
+    async (response) => {
+      const text = await readResponse(response);
+      if (!text.trim()) return {};
+      try {
+        return JSON.parse(text);
+      } catch {
+        return {};
+      }
+    },
+  );
 }
 
 export async function listAIConversations({ userId, signal }) {

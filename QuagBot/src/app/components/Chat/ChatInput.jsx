@@ -8,7 +8,7 @@ function appendTranscript(current, transcript) {
   return `${current}${separator}${transcript}`;
 }
 
-function ChatInput({ onSend, disabled }) {
+function ChatInput({ onSend, disabled, onUpload }) {
   const [value, setValue] = useState('');
   const [userPDFOpen, setUserPDFOpen] = useState(false)
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -218,15 +218,20 @@ function ChatInput({ onSend, disabled }) {
     startRecognition();
   }
 
+  // Upload progress and results are shown by ChatWindow (see UploadStatus).
+  function onFileUpload(files) {
+    onUpload?.(files);
+  }
+
   return (
     <div className="border-t border-border bg-surface p-space-4">
       <div className="flex items-center gap-space-2">
-        <UploadPDFButton setUserPDFOpen={setUserPDFOpen}/>
-        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen}/>
+        <UploadPDFButton setUserPDFOpen={setUserPDFOpen} />
+        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen} onSubmit={onFileUpload} />
         <textarea
           ref={textareaRef}
           aria-label="Chat message"
-          className="max-h-[160px] min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
+          className="max-h-40 min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
           placeholder="Send a message..."
           rows={1}
           maxLength={10000}
@@ -244,8 +249,8 @@ function ChatInput({ onSend, disabled }) {
         <button
           type="button"
           className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none ${isListening
-              ? 'bg-red-600 text-white'
-              : 'bg-navbar-bg text-text hover:brightness-95'
+            ? 'bg-red-600 text-white'
+            : 'bg-navbar-bg text-text hover:brightness-95'
             } disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
           onClick={toggleSpeechRecognition}
           disabled={disabled && !isListening}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { AIError, callAI, createAIConversation, listAIConversations, listAIMessages, parseChatResponse, readResponse, sendAIMessage, streamAIMessage } from '../src/lib/ai-backend.mjs';
+import { AIError, callAI, createAIConversation, listAIConversations, listAIMessages, parseChatResponse, readResponse, sendAIMessage, streamAIMessage, uploadAIDocument } from '../src/lib/ai-backend.mjs';
 
 const completion = 'data: {"status":"completed","response":{"reply":"Washington commanded the Continental Army."}}\n\n';
 
@@ -264,4 +264,31 @@ test('streamAIMessage errors when the backend ends without a completed answer, a
 test('parseChatResponse ignores delta events and still returns the completed reply', () => {
   const stream = statuses + sse('delta', { delta: 'Hello' }) + sse('status', { status: 'completed', response: { reply: 'Hello' } });
   assert.deepEqual(parseChatResponse(stream), { reply: 'Hello' });
+});
+
+test('uploadAIDocument sends multipart/form-data to /uploadedu with the verified user id', async (t) => {
+  let seen;
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    seen = { method: req.method, path: req.url, userId: req.headers['x-user-id'], contentType: req.headers['content-type'], body: Buffer.concat(chunks).toString('latin1') };
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"status":"ok"}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const previous = process.env.AI_API_URL;
+  process.env.AI_API_URL = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_API_URL; else process.env.AI_API_URL = previous;
+    server.closeAllConnections(); server.close();
+  });
+  const file = new File(['%PDF-1.4 test'], 'notes.pdf', { type: 'application/pdf' });
+  assert.deepEqual(await uploadAIDocument({ userId: 'verified-supabase-user', files: [file, new File(['%PDF-1.4 two'], 'two.pdf', { type: 'application/pdf' })] }), { status: 'ok' });
+  assert.equal(seen.method, 'POST');
+  assert.equal(seen.path, '/uploadedu');
+  assert.equal(seen.userId, 'verified-supabase-user');
+  assert.match(seen.contentType, /^multipart\/form-data; boundary=/);
+  assert.match(seen.body, /name="files"; filename="notes\.pdf"/);
+  assert.match(seen.body, /name="files"; filename="two\.pdf"/);
+  assert.match(seen.body, /%PDF-1\.4 test/);
 });
