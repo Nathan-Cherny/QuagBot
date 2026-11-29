@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, MicOff } from 'lucide-react';
 import UploadPDFButton, { UploadPDFDialog } from './UploadPDF';
-import { uploadFile } from '@/lib/api/upload';
 
 function appendTranscript(current, transcript) {
   if (!transcript) return current;
@@ -9,7 +8,7 @@ function appendTranscript(current, transcript) {
   return `${current}${separator}${transcript}`;
 }
 
-function ChatInput({ onSend, disabled }) {
+function ChatInput({ onSend, disabled, onUpload }) {
   const [value, setValue] = useState('');
   const [userPDFOpen, setUserPDFOpen] = useState(false)
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -219,11 +218,9 @@ function ChatInput({ onSend, disabled }) {
     startRecognition();
   }
 
-  async function onFileUpload(file) {
-    const formData = new FormData();
-    formData.append('files', file);
-
-    await uploadFile(formData, {})
+  // Upload progress and results are shown by ChatWindow (see UploadStatus).
+  function onFileUpload(files) {
+    onUpload?.(files);
   }
 
   return (

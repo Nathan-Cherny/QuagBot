@@ -5,6 +5,7 @@ import ChatInput from './ChatInput';
 import SuggestedQuestions from './SuggestedQuestions';
 import NewChatButton from './NewChatButton';
 import ChatExport from './ChatExport';
+import { UploadStatus, useUploadQueue } from './UploadStatus';
 import { chatAvatar, chatMessageRow } from '../ui/styles';
 
 const TYPING_DOT = 'size-[6px] animate-typing-bounce rounded-full bg-text-muted';
@@ -14,6 +15,7 @@ function ChatWindow({ messages, isLoading, onSend, onNewChat, responseStyle, err
   const contentRef = useRef(null);
   const followLatest = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  const { uploads, startUpload, dismiss: dismissUpload } = useUploadQueue();
   date = (date == 0) ? "" : new Date(date).toLocaleString()
 
   useEffect(() => {
@@ -77,6 +79,7 @@ function ChatWindow({ messages, isLoading, onSend, onNewChat, responseStyle, err
         {syncLoading && <p role="status">Syncing messages… Cached messages remain visible.</p>}
         {!syncLoading && syncPending && <p role="status">The AI service is still processing a saved message. Reopen this chat to check for the reply.</p>}
         {!syncLoading && syncError && <p role="status">{syncError}</p>}
+        <UploadStatus uploads={uploads} onDismiss={dismissUpload} />
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto p-space-5 max-[900px]:p-space-3 [overflow-anchor:none]" ref={scrollRef}>
@@ -119,7 +122,7 @@ function ChatWindow({ messages, isLoading, onSend, onNewChat, responseStyle, err
           </button>
         )}
       </div>
-      <ChatInput onSend={onSend} disabled={isLoading || sendDisabled || !ready || archived} />
+      <ChatInput onSend={onSend} onUpload={startUpload} disabled={isLoading || sendDisabled || !ready || archived} />
     </div >
   );
 }
