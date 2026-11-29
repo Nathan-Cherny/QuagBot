@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, MicOff } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { checkAndDecrease } from "./RateWarning";
+
 import UploadPDFButton, { UploadPDFDialog } from './UploadPDF';
 
 function appendTranscript(current, transcript) {
@@ -25,6 +28,8 @@ function ChatInput({ onSend, disabled, onUpload }) {
 
   const textareaRef = useRef(null);
   const draftValue = appendTranscript(value, interimTranscript).slice(0, 10000);
+
+  const supabase = createClient();
 
   useEffect(() => () => {
     wantsListeningRef.current = false;
@@ -72,7 +77,15 @@ function ChatInput({ onSend, disabled, onUpload }) {
     return () => observer.disconnect();
   }, [draftValue]);
 
-  function submit() {
+  async function handleLimitClick() {
+    const allowed = await checkAndDecrease(supabase);
+    if (!allowed) {
+      return false;
+    }
+    return true;
+  }
+
+  function submit(canSend) {
     const trimmed = draftValue.trim();
     if (!trimmed || disabled) return;
 
@@ -96,12 +109,14 @@ function ChatInput({ onSend, disabled, onUpload }) {
     setValue('');
     setInterimTranscript('');
     interimTranscriptRef.current = '';
+
   }
 
-  function handleKeyDown(event) {
+  async function handleKeyDown(event) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      submit();
+      const canSend = await handleLimitClick();
+      submit(canSend);
     }
   }
 
@@ -264,14 +279,17 @@ function ChatInput({ onSend, disabled, onUpload }) {
           )}
         </button>
 
-        <button
-          type="button"
-          className="cursor-pointer rounded-card border-none bg-accent px-space-4 py-space-2 text-[0.9rem] font-medium text-accent-contrast enabled:hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
-          onClick={submit}
-          disabled={disabled || !draftValue.trim()}
-        >
-          Send
-        </button>
+      <button
+        type="button"
+        className="cursor-pointer rounded-card border-none bg-accent px-space-4 py-space-2 text-[0.9rem] font-medium text-accent-contrast enabled:hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+        onClick={async () => {
+          const canSend = await handleLimitClick();
+          submit(canSend);
+        }}
+        disabled={disabled || !draftValue.trim()}
+      >
+        Send
+      </button>
       </div>
       {/* Live region for screen readers to announce speech recognition status */}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
