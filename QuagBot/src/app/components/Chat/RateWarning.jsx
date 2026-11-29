@@ -35,8 +35,15 @@ export async function checkAndDecrease(supabase) {
     remainingMessages = DAILY_LIMIT;
   }
 
-  if (remainingMessages <= 0) {
-    triggerWarning("You've reached your daily limit of 50 messages. Come back tomorrow!");
+  const LowHold = Math.floor(DAILY_LIMIT/3);
+
+  if (remainingMessages <= LowHold) {
+    triggerWarning("You've reached your message warning limit. Sending more messages will notify your teacher that you may be struggling.");
+    return false;
+  }
+
+  else if (remainingMessages <= 0) {
+    triggerWarning("You've reached the set limit. A teacher notice has been sent to their Dashboard");
     return false;
   }
 

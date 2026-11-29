@@ -78,7 +78,6 @@ function ChatInput({ onSend, disabled }) {
   async function handleLimitClick() {
     const allowed = await checkAndDecrease(supabase);
     if (!allowed) {
-      toast.error(result.message);
       return false;
     }
     return true;
