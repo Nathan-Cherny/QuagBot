@@ -219,15 +219,18 @@ function ChatInput({ onSend, disabled }) {
     startRecognition();
   }
 
-  async function onFileUpload(file){
-    await uploadFile(file)
+  async function onFileUpload(file) {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    await uploadFile(formData, {})
   }
 
   return (
     <div className="border-t border-border bg-surface p-space-4">
       <div className="flex items-center gap-space-2">
-        <UploadPDFButton setUserPDFOpen={setUserPDFOpen}/>
-        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen} onSubmit={onFileUpload}/>
+        <UploadPDFButton setUserPDFOpen={setUserPDFOpen} />
+        <UploadPDFDialog setUserPDFOpen={setUserPDFOpen} userPDFOpen={userPDFOpen} onSubmit={onFileUpload} />
         <textarea
           ref={textareaRef}
           aria-label="Chat message"
@@ -249,8 +252,8 @@ function ChatInput({ onSend, disabled }) {
         <button
           type="button"
           className={`flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-none ${isListening
-              ? 'bg-red-600 text-white'
-              : 'bg-navbar-bg text-text hover:brightness-95'
+            ? 'bg-red-600 text-white'
+            : 'bg-navbar-bg text-text hover:brightness-95'
             } disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
           onClick={toggleSpeechRecognition}
           disabled={disabled && !isListening}
