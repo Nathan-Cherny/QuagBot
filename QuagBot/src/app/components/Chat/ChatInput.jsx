@@ -221,7 +221,7 @@ function ChatInput({ onSend, disabled }) {
 
   async function onFileUpload(file) {
     const formData = new FormData();
-    formData.append('file', file);
+    formData.append('files', file);
 
     await uploadFile(formData, {})
   }

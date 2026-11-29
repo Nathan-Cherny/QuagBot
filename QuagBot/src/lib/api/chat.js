@@ -7,10 +7,13 @@ function requestError(message, status, retryAfter) {
 }
 
 async function request(path, { signal, body, method = "GET" } = {}) {
+  // FormData must not get a JSON Content-Type: the browser sets multipart plus
+  // its boundary itself, and JSON.stringify(FormData) would send just "{}".
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const response = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: isForm ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     cache: "no-store",
     signal,
   });
@@ -162,12 +165,13 @@ export async function deleteConversation(conversationId, options) {
   return data;
 }
 
+// Accepts a File, an array of Files, or a FormData that already holds them
+// under "files". The backend takes a list, so each file is its own "files" part.
 export async function uploadFile(file, options) {
-  const data = await request("/api/upload", {
-    ...options,
-    method: "POST",
-    body: { file },
-  });
-  // some sort of catch here
-  return data;
+  let body = file;
+  if (!(file instanceof FormData)) {
+    body = new FormData();
+    for (const f of [].concat(file)) body.append("files", f);
+  }
+  return request("/api/upload", { ...options, method: "POST", body });
 }
