@@ -5,6 +5,8 @@ import ChatInput from './ChatInput';
 import SuggestedQuestions from './SuggestedQuestions';
 import NewChatButton from './NewChatButton';
 import { chatAvatar, chatMessageRow } from '../ui/styles';
+import { RateWarningPopup } from './RateWarning';
+
 
 const TYPING_DOT = 'size-[6px] animate-typing-bounce rounded-full bg-text-muted';
 
@@ -51,6 +53,15 @@ function ChatWindow({ messages, isLoading, onSend, onNewChat, responseStyle, err
 
   return (
     <div data-chat-window className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-main-chat-bg">
+      <RateWarningPopup />
+      <div className="min-w-0 border-b border-border bg-surface px-space-4 py-space-3 flex flex-row items-center gap-3">
+        <h1 title={title} className="truncate text-base font-semibold text-text">{title}</h1>
+        {date && <>
+          <p>•</p>
+          <h4 title={date} className="truncate text-base font-medium text-text">{date}</h4>
+        </>
+        }
+      </div>
       <div className="min-w-0 border-b border-border bg-surface px-space-4 py-space-3 flex flex-row items-center gap-3">
         <h1 title={title} className="truncate text-base font-semibold text-text">{title}</h1>
         {date && <>

@@ -3,6 +3,7 @@ import { Mic, MicOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { checkAndDecrease } from "./RateWarning";
 
+
 function appendTranscript(current, transcript) {
   if (!transcript) return current;
   const separator = current && !/\s$/.test(current) ? ' ' : '';
@@ -75,11 +76,12 @@ function ChatInput({ onSend, disabled }) {
   }, [draftValue]);
 
   async function handleLimitClick() {
-  const allowed = await checkAndDecrease(supabase);
-  if (!allowed) {
-    return false;
-  }
-  return true;
+    const allowed = await checkAndDecrease(supabase);
+    if (!allowed) {
+      toast.error(result.message);
+      return false;
+    }
+    return true;
   }
 
   function submit(canSend) {
@@ -101,15 +103,12 @@ function ChatInput({ onSend, disabled }) {
       setIsListening(false);
       setSpeechStatus('Dictation stopped because your message was sent.');
     }
-    if (canSend) {
-      onSend(trimmed, false);
-      setValue('');
-      setInterimTranscript('');
-      interimTranscriptRef.current = '';
-    }
-    else {
-      //Display Message that count ran out or a warning saying that you have run out
-    }
+
+    onSend(trimmed, false);
+    setValue('');
+    setInterimTranscript('');
+    interimTranscriptRef.current = '';
+
   }
 
   async function handleKeyDown(event) {
