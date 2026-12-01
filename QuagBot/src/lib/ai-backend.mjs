@@ -1,3 +1,4 @@
+import { normalizeRetrievedSources } from './retrievedSources.mjs';
 import { isDocumentId, normalizeCitations } from './pdfCitations.mjs';
 // Server-side backend adapter. Never accept a user ID or backend URL from the browser.
 export class AIError extends Error {
@@ -44,7 +45,7 @@ export function normalizeReply(payload) {
     throw new AIError("The AI service returned an invalid or empty answer.");
   }
   const citations = normalizeCitations(payload?.citations);
-  return citations === undefined ? { reply } : { reply, citations };
+  return { reply, ...(citations && { citations }), ...normalizeRetrievedSources(payload) };
 }
 
 export function parseChatResponse(text, contentType = "") {
@@ -116,7 +117,7 @@ function createChatParser(onUpdate) {
   };
 }
 
-export async function callAI(path, { userId, body, signal, timeoutMs = 60000, method = 'POST' }, consume) {
+export async function callAI(path, { userId, developerKey, body, signal, timeoutMs = 60000, method = 'POST' }, consume) {
   if (process.env.AI_MAINTENANCE_MODE === 'true') {
     throw new AIError('AI chat is temporarily unavailable. You can still view your saved chats and continue with limited capabilities.', 503, 60);
   }
@@ -152,9 +153,10 @@ export async function callAI(path, { userId, body, signal, timeoutMs = 60000, me
     const multipart = body instanceof FormData;
     const response = await fetch(`${base.href.replace(/\/$/, "")}${path}`, {
       method,
-      headers: multipart
-        ? { "X-User-ID": userId }
-        : { "Content-Type": "application/json", "X-User-ID": userId },
+      headers: {
+        ...(developerKey ? { 'X-Developer-Key': developerKey } : { 'X-User-ID': userId }),
+        ...(!multipart && { 'Content-Type': 'application/json' }),
+      },
       body: multipart ? body : method === "GET" ? undefined : JSON.stringify(body),
       signal: controller.signal,
       cache: "no-store",
@@ -318,12 +320,13 @@ export async function listAIMessages({ userId, conversationId, signal }) {
   ) {
     throw new AIError("The AI service returned invalid messages.");
   }
-  return records.map(({ id, role, content, status, created_at, citations, document_id }) => ({
+  return records.map(({ id, role, content, status, created_at, citations, document_id, ...record }) => ({
     id,
     role,
     content,
     status,
     created_at,
+    ...(role === "assistant" && normalizeRetrievedSources(record)),
     ...(role === "assistant" && Array.isArray(citations) && { citations: normalizeCitations(citations) }),
     ...(role === "user" && isDocumentId(document_id) && { document_id }),
   }));
@@ -353,6 +356,7 @@ export async function listAIDocuments({ userId, signal }) {
   return records.map((record) => ({
     id: record.id,
     filename: record.filename,
+    ...(Number.isSafeInteger(record.size_bytes) && { size_bytes: record.size_bytes }),
     ...processingFields(record),
   }));
 }
@@ -392,6 +396,7 @@ export async function uploadAIPDF({ userId, file, signal }) {
   return {
     id: result.document_id,
     filename: typeof result.filename === 'string' ? result.filename : file.name,
+    size_bytes: file.size,
     ...processingFields(result),
   };
 }
@@ -410,5 +415,19 @@ export async function listEducationSources({ userId, signal }) {
       authors: Array.isArray(source?.authors) ? source.authors.filter((author) => typeof author === 'string') : [],
       citation: typeof source?.citation === 'string' ? source.citation : null,
     };
+  });
+}
+
+export function uploadAIDocument({ files, signal }) {
+  const developerKey = process.env.DEVELOPER_UPLOAD_API_KEY || process.env.DEVELOPER_KEY;
+  if (!developerKey) throw new AIError('Shared library uploads are unavailable.', 503);
+  const body = new FormData();
+  for (const file of files) body.append('files', file);
+  return callAI('/uploadedu', { developerKey, body, signal, timeoutMs: 120000 }, async (response) => {
+    const results = await readJSONResponse(response);
+    if (!Array.isArray(results) || results.length !== files.length || results.some((result) => result?.success !== true)) {
+      throw new AIError('The AI service could not confirm every shared PDF upload.');
+    }
+    return results;
   });
 }

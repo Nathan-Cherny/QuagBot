@@ -1,3 +1,5 @@
+import { savePreview } from '../pdfPreviewCache';
+
 export async function uploadPDF(file, { signal } = {}) {
   const body = new FormData();
   body.append('files', file);
@@ -9,5 +11,7 @@ export async function uploadPDF(file, { signal } = {}) {
       : 'Could not upload the PDF. Please try again.';
     throw new Error(document?.error || fallback);
   }
-  return document;
+  const { previewAccountId, ...record } = document;
+  if (previewAccountId) await savePreview(previewAccountId, record.id, file).catch(() => {});
+  return record;
 }

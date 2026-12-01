@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { UploadStatus, useUploadQueue } from '../Chat/UploadStatus';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
 import { createClassroom, joinClassroom, listClassrooms, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
@@ -13,6 +14,9 @@ function PublishActivity({ classroomId, onPublish }) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [libraryRevision, setLibraryRevision] = useState(0);
+  const { uploads, startUpload, dismiss } = useUploadQueue();
+  const uploading = uploads.some(({ status }) => status === 'uploading');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,7 +31,7 @@ function PublishActivity({ classroomId, onPublish }) {
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [libraryRevision]);
 
   async function submit(event) {
     event.preventDefault();
@@ -61,6 +65,18 @@ function PublishActivity({ classroomId, onPublish }) {
           {sources?.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
         </select>
       </label>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium">Upload a PDF to the shared education library</summary>
+        <p className="mt-2 text-text-muted">Shared PDFs are available to everyone using the education corpus.</p>
+        <input type="file" accept=".pdf,application/pdf" multiple disabled={uploading} aria-label="Upload shared education PDFs"
+          className="mt-2 max-w-full"
+          onChange={(event) => {
+            const files = Array.from(event.currentTarget.files);
+            event.currentTarget.value = '';
+            void startUpload(files, () => setLibraryRevision((value) => value + 1));
+          }} />
+        <UploadStatus uploads={uploads} onDismiss={dismiss} />
+      </details>
       {sources?.length === 0 && <p className="text-sm text-text-muted">The education library has no sources yet.</p>}
       <label className="block text-sm">Prompt
         <textarea name="prompt" rows={3} maxLength={4000} required className={INPUT} />
@@ -100,7 +116,7 @@ function StudentActivity({ activity, progress, onProgress }) {
       </Link>
       <form onSubmit={submit} className="space-y-2">
         <label className="block text-sm">Your response
-          <textarea name="response" defaultValue={progress?.response ?? ''} rows={3} maxLength={4000} required className={INPUT} />
+          <textarea id={`activity-response-${activity.id}`} name="response" defaultValue={progress?.response ?? ''} rows={3} maxLength={4000} required className={INPUT} />
         </label>
         {error && <p role="alert" className="text-sm text-error">{error}</p>}
         <button type="submit" disabled={saving} className={buttonPrimary}>
@@ -111,7 +127,7 @@ function StudentActivity({ activity, progress, onProgress }) {
   );
 }
 
-function ClassroomDetails({ classroom, teacher }) {
+function ClassroomDetails({ classroom, teacher, targetActivityId }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -121,6 +137,12 @@ function ClassroomDetails({ classroom, teacher }) {
       .catch((error) => { if (active) setError(error.message); });
     return () => { active = false; };
   }, [classroom.id, teacher]);
+
+  useEffect(() => {
+    if (!data?.activities.some(({ id }) => id === targetActivityId)) return;
+    const response = document.getElementById(`activity-response-${targetActivityId}`);
+    response?.focus();
+  }, [data?.activities, targetActivityId]);
 
   function recordProgress(progress) {
     setData((current) => ({
@@ -191,9 +213,9 @@ function ClassroomDetails({ classroom, teacher }) {
   );
 }
 
-export default function ClassroomWorkspace({ teacher = false, userId }) {
+export default function ClassroomWorkspace({ teacher = false, userId, initialClassroomId = null, targetActivityId = null }) {
   const [classrooms, setClassrooms] = useState(null);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(initialClassroomId);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -265,7 +287,7 @@ export default function ClassroomWorkspace({ teacher = false, userId }) {
                 className="mb-3 rounded-card border border-border px-3 py-1 text-sm hover:bg-navbar-bg">
                 Refresh classroom
               </button>
-              <ClassroomDetails key={`${classroom.id}:${revision}`} classroom={classroom} teacher={teacher} />
+              <ClassroomDetails key={`${classroom.id}:${revision}`} classroom={classroom} teacher={teacher} targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null} />
             </div>
           )}
           {classrooms?.length === 0 && <p className="text-sm text-text-muted">{teacher ? 'Create a classroom to get a join code.' : 'Enter a join code from your teacher.'}</p>}

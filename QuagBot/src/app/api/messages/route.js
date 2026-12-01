@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { authenticatedRoute } from '@/lib/ai-route';
 import { AIError, MAX_MESSAGE_LENGTH, sendAIMessage } from '@/lib/ai-backend.mjs';
 
-export const POST = authenticatedRoute(async (request, body, userId) => {
+export const POST = authenticatedRoute(async (request, body, userId, _context, supabase) => {
   if (typeof body.conversationId !== 'string' || !body.conversationId.trim() || body.conversationId.length > 200) {
     throw new AIError('A valid conversation ID is required.', 400);
   }
@@ -21,11 +21,23 @@ export const POST = authenticatedRoute(async (request, body, userId) => {
     documentId: body.documentId,
     signal: request.signal,
   };
-  if (request.headers.get('accept') === 'application/x-ndjson') {
-    return streamReply(options);
+  const { data: remaining, error: quotaError } = await supabase.rpc('consume_chat_message');
+  // Keep deployments without the quota migration compatible during rollout.
+  if (quotaError && quotaError.code !== 'PGRST202') {
+    throw new AIError('Could not check your daily message limit. Please try again.', 503);
+  }
+  if (remaining === -1) {
+    return NextResponse.json({
+      error: 'You’ve used all 50 messages for today. Your limit resets at midnight UTC.',
+      code: 'DAILY_MESSAGE_LIMIT',
+    }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } });
   }
 
-  return NextResponse.json(await sendAIMessage(options));
+  const response = request.headers.get('accept') === 'application/x-ndjson'
+    ? streamReply(options)
+    : NextResponse.json(await sendAIMessage(options));
+  if (Number.isInteger(remaining)) response.headers.set('X-QuagBot-Messages-Remaining', String(remaining));
+  return response;
 });
 
 function streamReply(options) {

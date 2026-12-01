@@ -240,7 +240,7 @@ test('uploads a PDF as education multipart and preserves processing fields', asy
     }], { status: 201 });
   });
   assert.deepEqual(await uploadAIPDF({ userId: 'verified-user', file }), {
-    id: 'uploaded-id', filename: 'Yorktown.pdf',
+    id: 'uploaded-id', filename: 'Yorktown.pdf', size_bytes: file.size,
     status: 'uploaded', embedding_status: 'completed', chunk_count: 1,
   });
 });
@@ -303,4 +303,21 @@ test('education sources use the authenticated RAWBerry API', async (t) => {
     id: 'textbook', filename: 'notes.json', title: 'The Revolution', authors: ['A. Author'], citation: 'Author, 2026.',
   }]);
   assert.deepEqual(requests, [['/uploadedu', 'GET', 'student', undefined]]);
+});
+
+test('preserves RAWBerry source metadata in both JSON replies and SSE completions', () => {
+  const source = {
+    document_id: 'source-id', filename: 'Stamp Act.pdf', chunk_index: 0,
+    excerpt: 'Printed materials were taxed.', page_number: 4,
+    source_start_line: 12, source_end_line: 15,
+  };
+  const result = { reply: 'Printed materials.', retrieval_match_percent: 73, sources: [source] };
+  const payload = { ...result, sources: [source, source, { filename: 'incomplete' }] };
+  assert.deepEqual(parseChatResponse(JSON.stringify(payload), 'application/json'), result);
+  assert.deepEqual(parseChatResponse(`data: ${JSON.stringify({ status: 'completed', response: payload })}\n\n`), result);
+
+  const withoutPage = { ...source, page_number: null, source_start_line: null, source_end_line: null };
+  assert.deepEqual(parseChatResponse(JSON.stringify({ reply: result.reply, sources: [withoutPage] }), 'application/json'), {
+    reply: result.reply, sources: [withoutPage],
+  });
 });

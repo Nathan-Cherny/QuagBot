@@ -62,3 +62,8 @@ export const chatMessageRow = "flex items-end gap-space-2";
 
 export const chatAvatar =
   "size-[32px] shrink-0 rounded-full bg-quagbot-bubble object-cover";
+
+export const chatToolbarButton =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium text-text-muted enabled:cursor-pointer enabled:hover:bg-navbar-bg enabled:hover:text-text focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-45 max-[1119px]:w-8 max-[1119px]:px-0";
+
+export const chatToolbarLabel = "hidden whitespace-nowrap min-[1120px]:inline";

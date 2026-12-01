@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FileText, FolderOpen, Mic, MicOff, Paperclip, Send, X } from 'lucide-react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { FileText, FileUp, FolderOpen, Mic, MicOff, Paperclip, Send, X } from 'lucide-react';
 import { uploadPDF } from '../../../lib/api/documents';
+import PdfPreview from '../Documents/PdfPreview';
 import DocumentList from '../Documents/DocumentList';
+import { describeDocument } from '../../../lib/documentStatus.mjs';
 import { canSelectPdf } from '../../../lib/pdfCitations.mjs';
 
 function appendTranscript(current, transcript) {
@@ -10,12 +12,16 @@ function appendTranscript(current, transcript) {
   return `${current}${separator}${transcript}`;
 }
 
-function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null }) {
+function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null, composerRef }) {
   const [value, setValue] = useState(initialDraft);
+  const [previewDocument, setPreviewDocument] = useState(null);
   const [selectedDocument, setSelectedDocument] = useState(initialDocument);
   const [uploadingFilename, setUploadingFilename] = useState(null);
   const [uploadError, setUploadError] = useState(null);
   const fileInput = useRef(null);
+  const attachmentMenu = useRef(null);
+  const attachmentButton = useRef(null);
+  const [attachmentOpen, setAttachmentOpen] = useState(false);
   const uploadRequest = useRef(null);
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const documentsDialog = useRef(null);
@@ -33,6 +39,44 @@ function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null
 
   const textareaRef = useRef(null);
   const draftValue = appendTranscript(value, interimTranscript).slice(0, 10000);
+  const attachmentDisabled = disabled || Boolean(uploadingFilename);
+
+  useImperativeHandle(composerRef, () => ({
+    addDraft(draft) {
+      setValue((current) => {
+        if (!current.trim()) return draft;
+        const next = `${current.trimEnd()}\n\n${draft}`;
+        return current.includes(draft) || next.length > 10000 ? current : next;
+      });
+      textareaRef.current?.focus();
+    },
+    openAttachments() {
+      if (attachmentDisabled) return;
+      setAttachmentOpen(true);
+      attachmentButton.current?.focus();
+    },
+  }), [attachmentDisabled]);
+
+  useEffect(() => {
+    if (!attachmentOpen) return;
+    function dismiss(event) {
+      if (!attachmentMenu.current?.contains(event.target)) setAttachmentOpen(false);
+    }
+    function escape(event) {
+      if (event.key !== 'Escape') return;
+      setAttachmentOpen(false);
+      attachmentButton.current?.focus();
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [attachmentOpen]);
+
 
   useEffect(() => () => {
     uploadRequest.current?.abort();
@@ -261,6 +305,7 @@ function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null
 
   function openDocuments() {
     if (disabled || uploadRequest.current) return;
+    setAttachmentOpen(false);
     setDocumentsOpen(true);
     documentsDialog.current.showModal();
   }
@@ -273,11 +318,20 @@ function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null
   }
 
   return (
-    <div className="border-t border-border bg-surface p-space-4 max-[900px]:p-space-2">
+    <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 pb-[max(12px,env(safe-area-inset-bottom))]">
+      {previewDocument && <PdfPreview file={previewDocument} onClose={() => setPreviewDocument(null)} />}
       {selectedDocument && (
         <div className="mb-space-2 inline-flex max-w-full items-center gap-space-2 rounded-card border border-border px-space-3 py-space-2 text-sm">
           <FileText size={18} className="shrink-0 text-text-muted" aria-hidden="true" />
-          <span className="min-w-0 truncate" title={selectedDocument.filename}>{selectedDocument.filename}</span>
+          <div className="min-w-0">
+            <button type="button" onClick={() => setPreviewDocument(selectedDocument)}
+              className="block max-w-full cursor-pointer truncate font-medium hover:underline" title={selectedDocument.filename}>
+              {selectedDocument.filename}
+            </button>
+            <p role="status" className="text-xs text-text-muted">
+              {selectedDocument.embedding_status ? describeDocument(selectedDocument) : 'Attached'}
+            </p>
+          </div>
           <button type="button" aria-label="Remove PDF attachment" onClick={() => setSelectedDocument(null)}
             className="shrink-0 rounded p-1 hover:bg-navbar-bg">
             <X size={16} aria-hidden="true" />
@@ -287,24 +341,37 @@ function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null
       {selectedDocument && !canSelectPdf(selectedDocument.id, selectedDocument.filename) && (
         <p className="mb-space-2 text-xs text-text-muted">QuagBot can also search other education sources.</p>
       )}
+      {selectedDocument?.previewSaved === false && (
+        <p className="mb-space-2 text-xs text-text-muted">Saving this preview to your account is unavailable.</p>
+      )}
       {uploadingFilename && <p role="status" className="mb-space-2 text-sm text-text-muted">Attaching {uploadingFilename}…</p>}
       {uploadError && <p role="alert" className="mb-space-2 text-sm text-error">{uploadError}</p>}
-      <div className="flex items-center gap-space-2 max-[480px]:gap-1">
+      <div className="flex items-end gap-space-2 rounded-2xl border border-border bg-surface p-2 shadow-sm focus-within:border-accent/60 focus-within:ring-2 focus-within:ring-accent/10 max-[480px]:gap-1">
         <input ref={fileInput} type="file" accept=".pdf,application/pdf" className="hidden" onChange={attachUpload} />
-        <button type="button" aria-label="Attach PDF" title="Attach PDF" disabled={disabled || Boolean(uploadingFilename)}
-          onClick={() => fileInput.current?.click()}
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-card border border-border text-text-muted enabled:cursor-pointer enabled:hover:bg-navbar-bg disabled:opacity-50">
-          <Paperclip size={19} aria-hidden="true" />
-        </button>
-        <button type="button" onClick={openDocuments} aria-label="Choose an uploaded PDF" title="Choose an uploaded PDF"
-          disabled={disabled || Boolean(uploadingFilename)}
-          className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-card border border-border bg-surface text-text-muted hover:bg-navbar-bg">
-          <FolderOpen size={19} aria-hidden="true" />
-        </button>
+        <div ref={attachmentMenu} className="relative shrink-0">
+          <button ref={attachmentButton} type="button" aria-label="PDF attachments" title="PDF attachments"
+            aria-expanded={attachmentOpen && !attachmentDisabled} disabled={attachmentDisabled}
+            onClick={() => setAttachmentOpen((open) => !open)}
+            className="inline-flex size-9 items-center justify-center rounded-xl bg-navbar-bg text-important-border enabled:cursor-pointer enabled:hover:bg-accent/15 aria-expanded:bg-accent/15 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">
+            <Paperclip size={19} aria-hidden="true" />
+          </button>
+          {attachmentOpen && !attachmentDisabled && (
+            <div className="absolute bottom-full left-0 z-20 mb-2 w-56 rounded-card border border-border bg-surface p-1 text-sm shadow-lg">
+              <button type="button" onClick={() => { setAttachmentOpen(false); fileInput.current?.click(); }}
+                className="flex w-full cursor-pointer items-center gap-space-2 rounded-card p-space-2 text-left hover:bg-navbar-bg focus-visible:outline-2 focus-visible:outline-accent">
+                <FileUp size={17} aria-hidden="true" /> Upload a PDF
+              </button>
+              <button type="button" onClick={openDocuments}
+                className="flex w-full cursor-pointer items-center gap-space-2 rounded-card p-space-2 text-left hover:bg-navbar-bg focus-visible:outline-2 focus-visible:outline-accent">
+                <FolderOpen size={17} aria-hidden="true" /> Choose from Documents
+              </button>
+            </div>
+          )}
+        </div>
         <textarea
           ref={textareaRef}
           aria-label="Chat message"
-          className="max-h-[160px] min-w-0 flex-1 resize-none overflow-y-auto rounded-card border border-border bg-bg px-space-3 py-space-2 text-[0.92rem] leading-[1.4] text-text focus:outline-2 focus:outline-offset-1 focus:outline-accent"
+          className="max-h-[160px] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent px-2 py-2 text-[16px] leading-normal text-text focus-visible:outline-none"
           placeholder={selectedDocument ? "Ask about this PDF…" : "Send a message..."}
           rows={1}
           maxLength={10000}
@@ -340,7 +407,7 @@ function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null
         <button
           type="button"
           aria-label="Send message"
-          className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-card border-none bg-accent px-space-4 text-[0.9rem] max-[480px]:size-9 max-[480px]:p-0 font-medium text-accent-contrast enabled:hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-none bg-accent px-space-4 text-[0.9rem] max-[480px]:size-9 max-[480px]:p-0 font-medium text-accent-contrast enabled:hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           onClick={submit}
           disabled={disabled || Boolean(uploadingFilename) || !draftValue.trim()}
         >
@@ -348,6 +415,7 @@ function ChatInput({ onSend, disabled, initialDraft = '', initialDocument = null
           <Send size={17} aria-hidden="true" className="hidden max-[480px]:block" />
         </button>
       </div>
+      <p className="mt-2 text-center text-[11px] leading-snug text-text-muted">QuagBot is AI and can make mistakes. Check important facts.</p>
       <dialog ref={documentsDialog} onClose={() => setDocumentsOpen(false)} aria-labelledby="chat-documents-title"
         className="m-auto max-h-[85dvh] w-[min(40rem,calc(100%_-_1.5rem))] overflow-y-auto rounded-card border border-border bg-surface p-space-4 text-text shadow-xl backdrop:bg-black/40">
         <div className="mb-space-3 flex items-center justify-between gap-space-2">

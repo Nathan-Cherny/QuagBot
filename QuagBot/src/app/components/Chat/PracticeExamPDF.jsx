@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { ClipboardList } from 'lucide-react';
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import { chatToolbarButton, chatToolbarLabel } from '../ui/styles';
 import { PILL_BUTTON, FIELD, SELECT, INPUT } from './ChatSettings';
 import PDFMarkdown from './PDFMarkdown';
 
@@ -75,7 +77,7 @@ export function parseMarkdownJson(markdownString) {
   }
 }
 
-export function GeneratePracticeExam({ onSend, messages }) {
+export function GeneratePracticeExam({ onSend, messages, disabled }) {
   const [isOpen, setIsOpen] = useState(false)
 
   const [difficulty, setDifficulty] = useState(2)
@@ -83,7 +85,7 @@ export function GeneratePracticeExam({ onSend, messages }) {
   const [questionTypes, setQuestionTypes] = useState(["multiple choice"])
 
   return (
-    <div className='w-full'>
+    <div className='shrink-0'>
       {
         isOpen && (
           <div className="fixed inset-0 z-100 flex items-center justify-center bg-black/30">
@@ -129,8 +131,11 @@ export function GeneratePracticeExam({ onSend, messages }) {
           </div>
         )
       }
-      <button type="button" className={PILL_BUTTON} onClick={() => { setIsOpen(true) }}>
-        <h1 className='flex flex-row items-center gap-1'>Create Practice Exam</h1>
+      <button type="button" disabled={disabled} title="Create practice exam" aria-label="Create practice exam"
+        className={chatToolbarButton}
+        onClick={() => setIsOpen(true)}>
+        <ClipboardList size={17} aria-hidden="true" />
+        <span className={chatToolbarLabel}>Practice exam</span>
       </button>
     </div >
   )

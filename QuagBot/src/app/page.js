@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createReplyReveal } from "../lib/replyReveal.mjs";
 import { isDocumentId } from "../lib/pdfCitations.mjs";
+import { RateWarningPopup } from "./components/Chat/RateWarning";
 import ChatWindow from "./components/Chat/ChatWindow";
 import Sidebar from "./components/Layout/Sidebar";
 import ChatHistory from "./components/Chat/ChatHistory";
@@ -343,6 +345,11 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     }
     const controller = new AbortController();
     pendingReply.current = controller;
+    const reveal = createReplyReveal({
+      signal: controller.signal,
+      paced: !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden,
+      onText: (chunk) => setStreamingText((current) => current + chunk),
+    });
     setFailedQuestion(null);
     setRequestError(null);
     setIsLoading(true);
@@ -362,7 +369,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
           if (event.type === "delta") {
             if (!receivedText) setStreamProgress(null);
             receivedText = true;
-            if (!isPDF) setStreamingText((current) => current + event.text);
+            if (!isPDF) reveal.push(event.text);
           }
         },
         onLink(backendId, linkedText) {
@@ -374,10 +381,13 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
       });
       if (controller.signal.aborted) return;
       let { reply } = result;
-      const { citations } = result;
+      const { citations, sources, retrieval_match_percent: matchPercent } = result;
       if (typeof reply !== "string" || !reply.trim()) {
         throw new Error("Empty response");
       }
+      if (document.hidden) reveal.stop(true);
+      else await reveal.finish();
+      if (controller.signal.aborted) return;
       const rawReply = reply;
       if (isPDF) {
         const exam = parseMarkdownJson(reply);
@@ -397,7 +407,12 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
 
       const completed = [
         ...content,
-        { id: crypto.randomUUID(), role: "quagbot", text: reply, remoteText: rawReply, source: "ai", ...(citations && { citations }) },
+        {
+          id: crypto.randomUUID(), role: "quagbot", text: reply, remoteText: rawReply, source: "ai",
+          ...(citations && { citations }),
+          ...(sources && { sources }),
+          ...(Number.isInteger(matchPercent) && { matchPercent }),
+        },
       ];
       setMessages(completed);
       saveConversation(id, completed);
@@ -405,7 +420,8 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     } catch (error) {
       if (!controller.signal.aborted) {
         interrupted = receivedText;
-        if (!documentId && !receivedText && ![400, 401, 404].includes(error.status)) {
+        reveal.stop(interrupted);
+        if (error.code !== "DAILY_MESSAGE_LIMIT" && !documentId && !receivedText && ![400, 401, 404].includes(error.status)) {
           const seconds = Math.min(86400, Math.max(30, error.retryAfter || 30));
           cooldownUntil.current = Date.now() + seconds * 1000;
           setCooldownSeconds(seconds);
@@ -429,6 +445,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
         );
       }
     } finally {
+      reveal.stop();
       if (pendingReply.current === controller) {
         pendingReply.current = null;
         setIsLoading(false);
@@ -597,7 +614,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
 
   return (
     <PageWrapper>
-      <Sidebar title="" side="left">
+      <Sidebar title="" side="left" className="bg-history-bg">
         {history}
       </Sidebar>
 
@@ -609,6 +626,9 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
         onNewChat={startNewChat}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        practiceExamAction={<GeneratePracticeExam onSend={sendTextToBot} messages={messages}
+          disabled={!storageKey || isLoading || isRestoring || remotePending || maintenance || cooldownSeconds > 0 ||
+            !messages.some((message) => message.role === 'user' && message.text !== MAKE_EXAM_MSG)} />}
         storageError={storageError}
         syncLoading={isRestoring}
         syncPending={remotePending}
@@ -645,21 +665,19 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
         }}
       />
 
-      <Sidebar side="right">
-        <ChatSettings
-          textSize={textSize}
-          setTextSize={setTextSize}
-          font={font}
-          setFont={setFont}
-          fontColor={fontColor}
-          setFontColor={setFontColor}
-          explanationLevel={explanationLevel}
-          setExplanationLevel={setExplanationLevel}
-          isOpen={settingsOpen}
-          setIsOpen={setSettingsOpen}
-        />
-        <GeneratePracticeExam onSend={sendTextToBot} messages={messages} />
-      </Sidebar>
+      <RateWarningPopup />
+      <ChatSettings
+        textSize={textSize}
+        setTextSize={setTextSize}
+        font={font}
+        setFont={setFont}
+        fontColor={fontColor}
+        setFontColor={setFontColor}
+        explanationLevel={explanationLevel}
+        setExplanationLevel={setExplanationLevel}
+        isOpen={settingsOpen}
+        setIsOpen={setSettingsOpen}
+      />
     </PageWrapper>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FileText } from 'lucide-react';
-import Link from 'next/link';
+import PdfPreview from './PdfPreview';
 import { describeDocument } from '../../../lib/documentStatus.mjs';
 
 const fields = [
@@ -40,6 +40,7 @@ export function DocumentDetails({ document }) {
 const NO_UPLOADS = [];
 
 export default function DocumentList({ recentUploads = NO_UPLOADS, onAttach }) {
+  const [preview, setPreview] = useState(null);
   const [documents, setDocuments] = useState([]);
   const [refresh, setRefresh] = useState(0);
   const [settled, setSettled] = useState(null);
@@ -97,15 +98,16 @@ export default function DocumentList({ recentUploads = NO_UPLOADS, onAttach }) {
   }, [documents, loading, onAttach]);
 
   const recentById = new Map(recentUploads.map((document) => [document.id, document]));
-  const visible = documents.map((document) => {
+  const combined = documents.map((document) => {
     const upload = recentById.get(document.id);
     recentById.delete(document.id);
     return upload ? { ...document, status: document.status ?? upload.status } : document;
   });
-  visible.unshift(...recentById.values());
+  combined.unshift(...recentById.values());
 
   return (
     <>
+      {preview && <PdfPreview file={preview.file} allowAttach={preview.allowAttach} onClose={() => setPreview(null)} />}
       <div className="mb-space-3 flex flex-wrap items-center justify-between gap-space-2">
         <div className="text-sm text-text-muted">
           {loading && <p role="status">Checking document status…</p>}
@@ -116,12 +118,13 @@ export default function DocumentList({ recentUploads = NO_UPLOADS, onAttach }) {
           Refresh status
         </button>
       </div>
-      {!loading && !error && visible.length === 0 && (
+      {!loading && !error && combined.length === 0 && (
         <p className="rounded-card border border-dashed border-border p-space-4 text-sm text-text-muted">No education documents found for your account.</p>
       )}
       <ul className="flex flex-col gap-space-3">
-        {visible.map((document) => {
-          const canAttach = describeDocument(document) === 'Ready to ask' && document.filename.toLowerCase().endsWith('.pdf');
+        {combined.map((document) => {
+          const isPdf = document.filename.toLowerCase().endsWith('.pdf');
+          const canAttach = isPdf && describeDocument(document) === 'Ready to ask';
           const row = (
             <>
               <span className="flex min-w-0 items-start gap-space-2">
@@ -135,19 +138,24 @@ export default function DocumentList({ recentUploads = NO_UPLOADS, onAttach }) {
           const selectableRowClass = `${rowClass} cursor-pointer hover:bg-navbar-bg focus-visible:outline-2 focus-visible:outline-accent`;
           return (
             <li key={document.id} id={`document-${document.id}`} className="rounded-card border border-border bg-surface target:border-accent">
-              {canAttach ? onAttach ? (
-                <button type="button" onClick={() => onAttach(document)} className={selectableRowClass}>
+              {isPdf ? (
+                <button type="button" className={selectableRowClass}
+                  onClick={() => onAttach && canAttach ? onAttach(document) : setPreview({ file: document, allowAttach: canAttach })}>
                   {row}
                 </button>
-              ) : (
-                <Link href={{ pathname: '/', query: { askDocument: document.filename, askDocumentId: document.id } }} className={selectableRowClass}>
-                  {row}
-                </Link>
               ) : (
                 <div className={rowClass}>{row}</div>
               )}
               <div className="px-space-3 pb-space-3">
-                <DocumentDetails document={document} />
+                {onAttach && canAttach && (
+                  <button type="button" onClick={() => setPreview({ file: document, allowAttach: false })}
+                    className="mt-1 rounded text-sm font-medium text-accent underline">
+                    Preview PDF
+                  </button>
+                )}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <DocumentDetails document={document} />
+                </div>
               </div>
             </li>
           );

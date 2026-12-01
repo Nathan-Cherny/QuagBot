@@ -186,6 +186,7 @@ export function UploadPDFDialog({ setUserPDFOpen, userPDFOpen, onUploaded }) {
                 {result && (
                     <div className="mt-space-3 rounded-card border border-border p-space-3">
                         <p role="status" className="font-medium">PDF uploaded.</p>
+                        {result.previewSaved === false && <p className="mt-1 text-sm text-text-muted">Saving this preview to your account is unavailable.</p>}
                         <div className="mt-space-2"><DocumentStatus document={result} /></div>
                         <DocumentDetails document={result} />
                         {!onUploaded && <Link href="/documents" className="mt-space-2 inline-block underline">View Documents</Link>}

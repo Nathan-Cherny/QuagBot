@@ -55,7 +55,7 @@ export function restoreMessages(records, cached = [], now = Date.now()) {
   const ordered = [...records].sort((a, b) => (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0));
   const remote = ordered
     .filter((record) => record.content.trim() && (record.role === 'user' || record.status === 'completed'))
-    .map((record) => ({ id: record.id, role: record.role === 'assistant' ? 'quagbot' : 'user', text: record.role === 'user' ? displayQuestion(record.content) : record.content, rawText: record.content, citations: record.citations, documentId: record.document_id }));
+    .map((record) => ({ id: record.id, role: record.role === 'assistant' ? 'quagbot' : 'user', text: record.role === 'user' ? displayQuestion(record.content) : record.content, rawText: record.content, citations: record.citations, sources: record.sources, matchPercent: record.retrieval_match_percent, documentId: record.document_id }));
   const messages = [];
   let cursor = 0;
   for (const record of remote) {
@@ -65,6 +65,8 @@ export function restoreMessages(records, cached = [], now = Date.now()) {
     ));
     const source = {
       ...(record.citations && { citations: record.citations }),
+      ...(record.sources && { sources: record.sources }),
+      ...(Number.isInteger(record.matchPercent) && { matchPercent: record.matchPercent }),
       ...(record.documentId && { documentId: record.documentId }),
     };
     if (match === -1) {

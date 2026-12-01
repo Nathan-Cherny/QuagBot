@@ -146,3 +146,22 @@ test('restores PDF references from remote history with or without a local cache'
   assert.deepEqual(restored[1].citations, citations);
   assert.deepEqual(restoreMessages(records, restored).messages, restored);
 });
+
+test('restores retrieved passages and match percentage into existing or fresh history', () => {
+  const sources = [{
+    document_id: 'source-id', filename: 'Notes.pdf', chunk_index: 0, page_number: 7,
+    excerpt: 'Printed materials were taxed.', source_start_line: null, source_end_line: null,
+  }];
+  const records = [{
+    id: 'answer', role: 'assistant', content: 'Printed materials.', status: 'completed',
+    sources, retrieval_match_percent: 73,
+  }];
+  const result = restoreMessages(records).messages;
+  assert.deepEqual(result, [{
+    id: 'answer', role: 'quagbot', text: 'Printed materials.', sources, matchPercent: 73,
+  }]);
+  const cached = [{ id: 'local-answer', role: 'quagbot', text: 'Printed materials.' }];
+  assert.deepEqual(restoreMessages(records, cached).messages, [{
+    ...cached[0], backendMessageId: 'answer', sources, matchPercent: 73,
+  }]);
+});

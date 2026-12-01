@@ -49,10 +49,7 @@ function ChatSettings({ textSize, setTextSize, font, setFont, fontColor, setFont
   }
 
   return (
-    <div className="w-full">
-      <button type="button" className={PILL_BUTTON} onClick={() => setIsOpen(true)}>
-        Chat Settings
-      </button>
+    <>
       {isOpen && createPortal(
         <dialog ref={dialogRef} onClose={() => setIsOpen(false)} aria-labelledby="chat-settings-title"
           className="m-auto max-h-[90dvh] w-[350px] max-w-[90%] overflow-y-auto rounded-[12px] border border-border bg-surface p-space-5 text-text backdrop:bg-black/40">
@@ -111,7 +108,7 @@ function ChatSettings({ textSize, setTextSize, font, setFont, fontColor, setFont
         </dialog>,
         document.body
       )}
-    </div>
+    </>
   );
 }
 

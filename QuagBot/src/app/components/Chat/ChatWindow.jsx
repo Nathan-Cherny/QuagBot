@@ -8,12 +8,16 @@ import ChatExport from './ChatExport';
 
 const HEADER_ACTION = 'inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-card text-text hover:bg-navbar-bg focus-visible:outline-2 focus-visible:outline-important-border';
 
-function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoading, streamingText, streamProgress, onSend, onNewChat, responseStyle, error, onRetry, onOpenHistory, onOpenSettings, storageError, ready = true, sendDisabled = false, title = 'New chat', date, maintenance = false, cooldownSeconds = 0, syncLoading = false, syncPending = false, syncError }) {
+function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoading, streamingText, streamProgress, onSend, onNewChat, responseStyle, error, onRetry, onOpenHistory, onOpenSettings, practiceExamAction, storageError, ready = true, sendDisabled = false, title = 'New chat', date, maintenance = false, cooldownSeconds = 0, syncLoading = false, syncPending = false, syncError }) {
+  const composerRef = useRef(null);
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
   const followLatest = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const displayDate = date ? new Date(date).toLocaleString() : "";
+  const visibleMessages = messages.filter(({ id }) => id !== 'welcome');
+  const showStarters = !activity && visibleMessages.length === 0;
+  const composerDisabled = isLoading || sendDisabled || !ready;
 
   useEffect(() => {
     const viewport = scrollRef.current;
@@ -36,6 +40,19 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
     };
   }, []);
 
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    const updateHeight = () => root.style.setProperty('--chat-viewport-height', `${viewport.height}px`);
+    updateHeight();
+    viewport.addEventListener('resize', updateHeight);
+    return () => {
+      viewport.removeEventListener('resize', updateHeight);
+      root.style.removeProperty('--chat-viewport-height');
+    };
+  }, []);
+
   function jumpToLatest() {
     followLatest.current = true;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -47,16 +64,16 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
     if (el && followLatest.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, streamingText, isLoading, error]);
+  }, [messages, isLoading, error]);
 
   return (
     <div data-chat-window className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-main-chat-bg">
-      <header className="relative flex min-w-0 items-center gap-space-2 border-b border-border bg-surface px-space-4 py-space-2 max-[900px]:px-space-2">
+      <header className="relative flex min-w-0 shrink-0 items-center gap-space-2 border-b border-border bg-surface px-3 py-2.5 sm:px-5">
         <div className="hidden shrink-0 items-center max-[900px]:flex">
           <button type="button" onClick={onOpenHistory} aria-label="History" title="History" className={HEADER_ACTION}>
             <Menu size={19} aria-hidden="true" />
           </button>
-          <button type="button" onClick={onNewChat} aria-label="New chat" title="New chat" className={HEADER_ACTION}>
+          <button type="button" onClick={onNewChat} aria-label="New chat" title="New chat" className={`${HEADER_ACTION} max-[380px]:hidden`}>
             <SquarePen size={18} aria-hidden="true" />
           </button>
         </div>
@@ -64,7 +81,7 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
           <h1 title={title} className="truncate text-base font-semibold text-text">{title}</h1>
           {displayDate && <span title={displayDate} className="truncate text-sm text-text-muted max-[900px]:hidden">{displayDate}</span>}
         </div>
-        <ChatExport key={title + ':' + (messages[0]?.id ?? '')} title={title} messages={messages} disabled={!ready || isLoading} onOpenSettings={onOpenSettings} />
+        <ChatExport key={title + ':' + (messages[0]?.id ?? '')} title={title} messages={messages} disabled={!ready || isLoading} onOpenSettings={onOpenSettings} practiceExamAction={practiceExamAction} />
       </header>
       {(maintenance || cooldownSeconds > 0 || !ready || storageError || syncLoading || syncPending || syncError) && (
       <div className="border-b border-border px-space-4 py-space-2 text-xs text-text-muted">
@@ -77,20 +94,33 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
         {!syncLoading && syncError && <p role="status">{syncError}</p>}
       </div>
       )}
+      {activity && (
+        <section aria-label="Reading activity" className="flex flex-wrap items-center justify-between gap-space-2 border-b border-border bg-surface px-space-4 py-3 text-sm">
+          <div className="min-w-0 break-words">
+            <h2 className="font-semibold">{activity.title}</h2>
+            <p className="text-text-muted">{activity.source_title}</p>
+          </div>
+          <Link href={{ pathname: '/classrooms', query: { classroom: activity.classroom_id, activity: activity.id } }}
+            className="shrink-0 font-medium underline">Back to submit response</Link>
+          {activityNotice && <p className="w-full text-text-muted" role="status">{activityNotice}</p>}
+        </section>
+      )}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-y-auto p-space-5 max-[900px]:p-space-3 [overflow-anchor:none]" ref={scrollRef}>
-          <div ref={contentRef} className="flex flex-col gap-space-3">
-            {messages.map((message) => (
-              <ChatMessage key={message.id} role={message.role} text={message.text} linkedDocument={message.linkedDocument} citations={message.citations} isPDF={message.isPDF} responseStyle={responseStyle} animateWelcome={message.id === 'welcome' && !messages.some((item) => item.role === 'user')} />
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 [overflow-anchor:none]" ref={scrollRef}>
+          <div ref={contentRef} className={`mx-auto flex w-full max-w-3xl flex-col gap-6 pb-4 ${showStarters ? 'min-h-full' : ''}`}>
+            {visibleMessages.map((message) => (
+              <ChatMessage key={message.id} role={message.role} text={message.text} linkedDocument={message.linkedDocument} citations={message.citations} sources={message.sources} matchPercent={message.matchPercent} responseStyle={responseStyle} />
             ))}
 
-            {!sendDisabled && !messages.some((message) => message.role === 'user') && (
-              <SuggestedQuestions onSelect={onSend} disabled={isLoading || sendDisabled || !ready} />
+            {showStarters && (
+              <SuggestedQuestions disabled={composerDisabled} onQuestion={onSend}
+                onDraft={(draft) => composerRef.current?.addDraft(draft)}
+                onAttach={() => composerRef.current?.openAttachments()} />
             )}
 
             {(isLoading || streamingText) && (
               <ChatMessage role="quagbot" text={streamingText} responseStyle={responseStyle} streaming
-                progress={isLoading ? (streamProgress || (streamingText ? 'Writing answer…' : 'QuagBot is responding…')) : null} />
+                progress={isLoading ? (streamProgress || 'QuagBot is responding') : null} />
             )}
             {error && (
               <div role="alert" className="max-w-md self-start rounded-card border border-danger-border bg-danger-bg p-space-3 text-sm text-error">
@@ -109,14 +139,7 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
           </button>
         )}
       </div>
-      {activity && (
-        <div className="flex flex-wrap items-center justify-between gap-space-2 border-t border-border bg-surface px-space-4 py-space-2 text-sm">
-          <p className="min-w-0 break-words"><strong>{activity.title}</strong> · {activity.source_title}</p>
-          <Link href="/classrooms" className="shrink-0 underline">Back to classrooms</Link>
-          {activityNotice && <p className="w-full text-text-muted" role="status">{activityNotice}</p>}
-        </div>
-      )}
-      <ChatInput initialDraft={activity ? `Using the education library source ${JSON.stringify(activity.source_title)} if available, help me work through this reading activity:\n\n${activity.prompt}` : ''} initialDocument={initialDocument} onSend={onSend} disabled={isLoading || sendDisabled || !ready} />
+      <ChatInput composerRef={composerRef} initialDraft={activity ? `Using the education library source ${JSON.stringify(activity.source_title)} if available, help me work through this reading activity:\n\n${activity.prompt}` : ''} initialDocument={initialDocument} onSend={onSend} disabled={composerDisabled} />
     </div >
   );
 }

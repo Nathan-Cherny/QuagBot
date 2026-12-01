@@ -46,8 +46,8 @@ repeating the visible question; app-generated explanation prefixes are removed
 from questions restored on another device. Generated prompts/raw replies are kept
 as matching metadata in the local cache for newly sent turns, not in public shares.
 Failed/pending remote assistant output is not rendered as a completed answer.
-Reopen a conversation to check a pending reply. When a pending request is at
-least five minutes old, reopening the conversation allows a follow-up.
+Opening a conversation with a pending reply starts automatic status checks.
+A pending request at least five minutes old allows a follow-up.
 A follow-up to a chat with a missing server conversation reconnects the same
 browser history entry and includes recent saved turns as context.
 
@@ -69,7 +69,8 @@ not overwritten; conversations can still be loaded into memory from the backend.
 
 Upload a PDF from the chat composer or **Account → Documents**. The upload
 dialog shows the processing result, and uploading from Documents refreshes
-the list. **Ask in chat** drafts a question about the filename for you to
+the list. The list also checks automatically while a document is processing.
+**Ask in chat** drafts a question about the filename for you to
 edit and send.
 
 ## Checks

@@ -1,9 +1,11 @@
+import Image from 'next/image';
+
 function Footer() {
   return (
-    <footer className="flex items-center justify-around border-t-2 border-important-border bg-footer-bg px-space-5 py-space-3 text-center text-[0.8rem]">
+    <footer className="flex shrink-0 items-center justify-around border-t border-border bg-surface px-space-5 py-1.5 text-center text-[0.8rem]">
       <span>&copy; {new Date().getFullYear()} QuagBot</span>
-      <a href="https://github.com/Nathan-Cherny/QuagBot" target="_blank">
-        <img className="w-7.5" src="\GitHub_Invertocat_Logo.svg.webp" />
+      <a href="https://github.com/Nathan-Cherny/QuagBot" target="_blank" rel="noopener noreferrer" aria-label="QuagBot on GitHub">
+        <Image src="/GitHub_Invertocat_Logo.svg.webp" width={24} height={24} alt="" />
       </a>
     </footer>
   );

@@ -14,7 +14,7 @@ export default async function ActivityChatPage({ params }) {
 
   if (isDocumentId(activityId)) {
     const { data: activity } = await supabase.from('classroom_activities')
-      .select('id,title,prompt,source_title').eq('id', activityId).maybeSingle();
+      .select('id,classroom_id,title,prompt,source_title').eq('id', activityId).maybeSingle();
     if (activity) return <ActivityChat activity={activity} userId={userId} />;
   }
 

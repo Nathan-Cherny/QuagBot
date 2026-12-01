@@ -15,7 +15,7 @@ export function authenticatedRoute(handler, { parseBody = true } = {}) {
         catch { throw new AIError('Send a valid JSON request.', 400); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AIError('Send a valid request object.', 400);
       }
-      return await handler(request, body, userId, context);
+      return await handler(request, body, userId, context, supabase);
     } catch (error) {
       if (!(error instanceof AIError)) console.error('AI request failed:', error.name);
       return NextResponse.json(

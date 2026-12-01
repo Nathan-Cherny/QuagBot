@@ -11,6 +11,10 @@ async function request(path, { signal, body, method = 'GET', onUpdate } = {}) {
     cache: 'no-store',
     signal,
   });
+  const remaining = response.headers.get('X-QuagBot-Messages-Remaining');
+  if (remaining === '16' && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have 16 messages left today.' }));
+  }
   if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
     return readReplyStream(response, onUpdate);
   }
@@ -19,6 +23,10 @@ async function request(path, { signal, body, method = 'GET', onUpdate } = {}) {
   if (!response.ok) {
     const error = new Error(data?.error ?? `AI request failed (${response.status}). Please try again.`);
     error.status = response.status;
+    error.code = data?.code;
+    if (error.code === 'DAILY_MESSAGE_LIMIT' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: error.message }));
+    }
     const retryAfter = Number(response.headers.get('retry-after'));
     error.retryAfter = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 30;
     throw error;
@@ -71,6 +79,18 @@ export async function sendMessage(conversationId, message, options) {
   const data = await request('/api/messages', { ...options, method: 'POST', body: { conversationId, message, ...(options?.documentId && { documentId: options.documentId }) } });
   if (typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('The AI service returned an empty answer. Please try again.');
   return data;
+}
+
+export function streamMessage(conversationId, message, { signal, onDelta } = {}) {
+  let partial = '';
+  return sendMessage(conversationId, message, {
+    signal,
+    onUpdate(event) {
+      if (event.type !== 'delta') return;
+      partial += event.text;
+      onDelta?.(partial);
+    },
+  });
 }
 
 export async function sendConversationMessage({ conversationId, title, message, documentId, priorMessages, signal, onLink, onUpdate }) {
