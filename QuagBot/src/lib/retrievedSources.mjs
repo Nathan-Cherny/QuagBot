@@ -7,29 +7,24 @@ export function normalizeRetrievedSources(payload) {
   if (!Array.isArray(payload?.sources)) return metadata;
 
   const sources = [];
-  const seen = new Set();
   for (const source of payload.sources) {
+    console.log(JSON.stringify(source))
     if (typeof source?.document_id !== 'string' || !source.document_id ||
         typeof source.filename !== 'string' || !source.filename.trim() ||
-        !Number.isSafeInteger(source.chunk_index) || source.chunk_index < 0 ||
-        typeof source.excerpt !== 'string' || !source.excerpt.trim()) continue;
+        typeof source.passage !== 'string' || !source.passage.trim()) continue;
 
-    const key = JSON.stringify([source.document_id, source.chunk_index]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const start = positiveInteger(source.source_start_line);
-    const end = positiveInteger(source.source_end_line);
     sources.push({
       document_id: source.document_id,
       filename: source.filename,
-      chunk_index: source.chunk_index,
-      excerpt: source.excerpt,
+      passage: source.passage,
+      citation_id: source.citation_id,
       page_number: positiveInteger(source.page_number),
-      source_start_line: start && end >= start ? start : null,
-      source_end_line: start && end >= start ? end : null,
     });
   }
   if (sources.length || payload.sources.length === 0) metadata.sources = sources;
+
+  console.log(metadata)
+
   return metadata;
 }
 
