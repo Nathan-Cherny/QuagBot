@@ -1,3 +1,5 @@
+import { normalizeRetrievedSources } from './retrievedSources.mjs';
+import { isDocumentId, normalizeCitations } from './pdfCitations.mjs';
 // Server-side backend adapter. Never accept a user ID or backend URL from the browser.
 export class AIError extends Error {
   constructor(message, status = 502, retryAfter = null) {
@@ -10,7 +12,7 @@ export class AIError extends Error {
 export const MAX_MESSAGE_LENGTH = 20000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
-export async function readResponse(response) {
+export async function readResponse(response, onText) {
   if (!response.body)
     throw new AIError("The AI service returned an empty response.");
   const reader = response.body.getReader();
@@ -24,9 +26,13 @@ export async function readResponse(response) {
       size += value.byteLength;
       if (size > MAX_RESPONSE_BYTES)
         throw new AIError("The AI service response was too large.");
-      text += decoder.decode(value, { stream: true });
+      const chunk = decoder.decode(value, { stream: true });
+      if (onText) onText(chunk);
+      else text += chunk;
     }
-    return text + decoder.decode();
+    const tail = decoder.decode();
+    if (onText) onText(tail);
+    return text + tail;
   } finally {
     await reader.cancel().catch(() => {});
     reader.releaseLock();
@@ -38,11 +44,11 @@ export function normalizeReply(payload) {
   if (typeof reply !== "string" || !reply.trim()) {
     throw new AIError("The AI service returned an invalid or empty answer.");
   }
-  return { reply };
+  const citations = normalizeCitations(payload?.citations);
+  return { reply, ...(citations && { citations }), ...normalizeRetrievedSources(payload) };
 }
 
 export function parseChatResponse(text, contentType = "") {
-  console.log(JSON.stringify(text))
   if (contentType.includes("application/json")) {
     try {
       return normalizeReply(JSON.parse(text));
@@ -51,163 +57,67 @@ export function parseChatResponse(text, contentType = "") {
       throw new AIError("The AI service returned invalid JSON.");
     }
   }
+  const parser = createChatParser();
+  parser.push(text);
+  return parser.finish();
+}
+
+function createChatParser(onUpdate) {
+  let buffer = '';
   let completed;
-  for (const block of text.split(/\r?\n\r?\n/)) {
-    const event = interpretSSEBlock(block);
-    if (event?.type === "completed") completed = { reply: event.reply };
-  }
-  if (!completed)
-    throw new AIError(
-      "The AI service ended without an answer. Please try again.",
-    );
-  return completed;
-}
 
-// Interprets one SSE block (the text between blank lines). Returns
-// { type: "delta", text } for a partial chunk of the answer,
-// { type: "completed", reply } for the final answer, or null for anything
-// else (heartbeats, progress statuses, [DONE]). Throws on failures.
-export function interpretSSEBlock(block) {
-  let event = "message";
-  const lines = [];
-  for (const line of block.split(/\r?\n/)) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
-    if (line.startsWith("data:")) lines.push(line.slice(5).replace(/^ /, ""));
-  }
-  const raw = lines.join("\n");
-  if (!raw || raw.trim() === "[DONE]") return null;
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    throw new AIError("The AI service returned an invalid stream.");
-  }
-  if (
-    event === "error" ||
-    data?.status === "error" ||
-    data?.status === "failed"
-  ) {
-    throw new AIError(
-      "The AI service could not complete this answer. Please try again.",
-    );
-  }
-  if (data?.status === "completed" || event === "completed") {
-    return { type: "completed", reply: normalizeReply(data?.response).reply };
-  }
-  if (event === "delta" && typeof data?.delta === "string" && data.delta) {
-    return { type: "delta", text: data.delta };
-  }
-  return null;
-}
+  function parseEvent(block) {
+    let event = 'message';
+    const lines = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      if (line.startsWith('data:')) lines.push(line.slice(5).replace(/^ /, ''));
+    }
+    const raw = lines.join('\n');
+    if (!raw || raw.trim() === '[DONE]') return;
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new AIError('The AI service returned an invalid stream.');
+    }
+    const status = data?.status ?? data?.type ?? event;
+    if (['error', 'failed'].includes(status) || ['error', 'failed'].includes(event)) {
+      throw new AIError('The AI service could not complete this answer. Please try again.');
+    }
+    if (status === 'completed' || event === 'completed') {
+      completed = normalizeReply(data?.response);
+      return;
+    }
+    if (completed || !onUpdate) return;
 
-// Reads the backend stream incrementally and yields delta/completed events as
-// soon as each SSE block arrives. Enforces the same size limit as readResponse
-// and fails if the stream ends without a completed answer.
-async function* readChatEvents(body) {
-  if (!body) throw new AIError("The AI service returned an empty response.");
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let size = 0;
-  let completed = false;
-  function* handle(block) {
-    const event = interpretSSEBlock(block);
-    if (!event) return;
-    if (event.type === "completed") completed = true;
-    yield event;
+    const delta = data?.delta ?? ((status === 'delta' || event === 'delta') ? data?.text ?? data?.response ?? data : null);
+    if (typeof delta === 'string' && delta) {
+      onUpdate({ type: 'delta', text: delta });
+    } else if (typeof status === 'string' && status !== 'message' && status !== 'delta') {
+      const label = typeof data?.message === 'string' ? data.message : status.replaceAll('_', ' ');
+      onUpdate({ type: 'progress', label });
+    }
   }
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_RESPONSE_BYTES)
-        throw new AIError("The AI service response was too large.");
-      buffer += decoder.decode(value, { stream: true });
+
+  return {
+    push(chunk) {
+      buffer += chunk;
       const blocks = buffer.split(/\r?\n\r?\n/);
       buffer = blocks.pop();
-      for (const block of blocks) yield* handle(block);
-    }
-    buffer += decoder.decode();
-    if (buffer.trim()) yield* handle(buffer);
-    if (!completed)
-      throw new AIError(
-        "The AI service ended without an answer. Please try again.",
-      );
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
-}
-
-// Turns backend events into newline-delimited JSON for the browser:
-//   {"type":"delta","text":"..."}   a new piece of the answer
-//   {"type":"done","reply":"..."}   the full, final answer
-//   {"type":"error","message":"...","status":502,"retryAfter":30}
-function chatEventStream(response, { cleanup, abort, toAIError }) {
-  const encoder = new TextEncoder();
-  const events = readChatEvents(response.body);
-  const write = (controller, payload) => {
-    try {
-      controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
-    } catch {
-      // The browser already disconnected.
-    }
-  };
-  return new ReadableStream({
-    async pull(controller) {
-      try {
-        const { done, value } = await events.next();
-        if (done) {
-          cleanup();
-          controller.close();
-        } else if (value.type === "completed") {
-          write(controller, { type: "done", reply: value.reply });
-        } else {
-          write(controller, { type: "delta", text: value.text });
-        }
-      } catch (error) {
-        const failure = toAIError(error);
-        cleanup();
-        write(controller, {
-          type: "error",
-          message: failure.message,
-          status: failure.status,
-          retryAfter: failure.retryAfter,
-        });
-        try {
-          controller.close();
-        } catch {
-          // Already closed.
-        }
+      for (const block of blocks) parseEvent(block);
+    },
+    finish() {
+      if (buffer) parseEvent(buffer);
+      if (!completed) {
+        throw new AIError('The AI service ended without an answer. Please try again.');
       }
+      return completed;
     },
-    cancel() {
-      cleanup();
-      abort();
-    },
-  });
+  };
 }
 
-function singleReplyStream(reply) {
-  return new ReadableStream({
-    start(controller) {
-      controller.enqueue(
-        new TextEncoder().encode(`${JSON.stringify({ type: "done", reply })}\n`),
-      );
-      controller.close();
-    },
-  });
-}
-
-// `consume(response, { cleanup, abort, toAIError })` handles the backend response.
-// With `streaming: true`, consume may return a value that is still being read
-// (such as a stream); the timeout and abort wiring then stay in place until
-// consume's result calls `cleanup()`. Otherwise cleanup runs on return.
-// Pass `formData` instead of `body` to send multipart/form-data (file uploads).
-// Content-Type is deliberately left unset in that case: fetch adds it together
-// with the multipart boundary, and a hand-written header would break the upload.
-export async function callAI(path, { userId, body, formData, signal, timeoutMs = 60000, method = 'POST', streaming = false }, consume) {
+export async function callAI(path, { userId, developerKey, body, signal, timeoutMs = 60000, method = 'POST' }, consume) {
   if (process.env.AI_MAINTENANCE_MODE === 'true') {
     throw new AIError('AI chat is temporarily unavailable. You can still view your saved chats and continue with limited capabilities.', 503, 60);
   }
@@ -238,49 +148,38 @@ export async function callAI(path, { userId, body, formData, signal, timeoutMs =
   const abort = () => controller.abort();
   if (signal?.aborted) controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
-  const cleanup = () => {
-    clearTimeout(timeout);
-    signal?.removeEventListener("abort", abort);
-  };
-  const toAIError = (error) => {
-    if (error instanceof AIError) return error;
-    if (timedOut)
-      return new AIError(
-        "The AI service took too long to respond. Please try again.",
-        504,
-      );
-    if (signal?.aborted) return new AIError("The request was cancelled.", 499);
-    return new AIError("Could not reach the AI service. Please try again.", 502);
-  };
-  let handedOff = false;
 
   try {
+    const multipart = body instanceof FormData;
     const response = await fetch(`${base.href.replace(/\/$/, "")}${path}`, {
       method,
-      headers: formData
-        ? {"X-Developer-Key": process.env.DEVELOPER_KEY}
-        : { "Content-Type": "application/json", "X-User-ID": userId },
-      body: formData ?? (method === "GET" ? undefined : JSON.stringify(body)),
+      headers: {
+        ...(developerKey ? { 'X-Developer-Key': developerKey } : { 'X-User-ID': userId }),
+        ...(!multipart && { 'Content-Type': 'application/json' }),
+      },
+      body: multipart ? body : method === "GET" ? undefined : JSON.stringify(body),
       signal: controller.signal,
       cache: "no-store",
     });
     if (!response.ok) {
-      console.log(
-        `${base.href.replace(/\/$/, "")}${path} \n ${JSON.stringify(body)} ${method}`,
-      );
+      if (multipart && [400, 413, 422].includes(response.status)) {
+        const data = await readJSONResponse(response).catch(() => null);
+        const fallback = response.status === 413 ? 'The PDF exceeds the AI service upload limit.' : 'The AI service could not process this PDF.';
+        const message = data?.message ?? data?.detail?.message;
+        throw new AIError(typeof message === 'string' && message.trim() ? message : fallback, response.status);
+      }
       await response.body?.cancel();
       if (
         response.status === 404 &&
         (path === "/chat" ||
-          /^\/conversations\/[^/]+\/messages$/.test(path))
+          /^\/conversations\/[^/]+(?:\/messages)?$/.test(path))
       ) {
         throw new AIError(
-          "This conversation is no longer available for your account. Any locally saved messages are kept. Start a new chat to continue.",
+          body?.document_id
+            ? "The selected PDF or conversation is unavailable for your account."
+            : "This conversation is no longer available for your account.",
           404,
         );
-      }
-      if (response.status === 413) {
-        throw new AIError("That file is too large for the AI service.", 413);
       }
       if (response.status === 429 || response.status === 503) {
         const raw = response.headers.get('retry-after');
@@ -291,13 +190,19 @@ export async function callAI(path, { userId, body, formData, signal, timeoutMs =
       throw new AIError(`The AI service rejected the request (${response.status}). Please try again.`);
     }
 
-    const result = await consume(response, { cleanup, abort, toAIError });
-    handedOff = streaming;
-    return result;
+    return await consume(response);
   } catch (error) {
-    throw toAIError(error);
+    if (error instanceof AIError) throw error;
+    if (timedOut)
+      throw new AIError(
+        "The AI service took too long to respond. Please try again.",
+        504,
+      );
+    if (signal?.aborted) throw new AIError("The request was cancelled.", 499);
+    throw new AIError("Could not reach the AI service. Please try again.", 502);
   } finally {
-    if (!handedOff) cleanup();
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
   }
 }
 
@@ -347,63 +252,27 @@ export async function readJSONResponse(response) {
   }
 }
 
-export function sendAIMessage({ userId, conversationId, message, signal }) {
+export function sendAIMessage({ userId, conversationId, message, documentId, signal, onUpdate }) {
   return callAI('/chat', {
     userId,
-    body: { conversation_id: conversationId, message },
+    body: { conversation_id: conversationId, message, ...(documentId && { document_id: documentId }) },
     signal,
-  }, async (response) => parseChatResponse(await readResponse(response), response.headers.get('content-type') ?? ''));
-}
-
-// Like sendAIMessage, but resolves as soon as the backend starts answering with
-// a ReadableStream of newline-delimited JSON events (see chatEventStream).
-// Errors before the first byte reject; errors mid-answer arrive as an "error" event.
-export function streamAIMessage({ userId, conversationId, message, signal }) {
-  return callAI('/chat', {
-    userId,
-    body: { conversation_id: conversationId, message },
-    signal,
-    streaming: true,
-  }, async (response, controls) => {
+  }, async (response) => {
     const contentType = response.headers.get('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      // Non-streaming backend response: deliver it as a single final event.
-      const { reply } = parseChatResponse(await readResponse(response), contentType);
-      controls.cleanup();
-      return singleReplyStream(reply);
+    if (!onUpdate || contentType.includes('application/json')) {
+      return validateDocumentReply(parseChatResponse(await readResponse(response), contentType), documentId);
     }
-    return chatEventStream(response, controls);
+    const parser = createChatParser(onUpdate);
+    await readResponse(response, parser.push);
+    return validateDocumentReply(parser.finish(), documentId);
   });
 }
 
-// Backend upload endpoint (POST /uploadedu, multipart/form-data).
-export const UPLOAD_PATH = "/uploadedu";
-// The backend takes a list: repeat the "files" field once per file.
-export const UPLOAD_FIELD = "files";
-// Cloud Run rejects HTTP/1 requests over 32 MiB, so stay under that.
-export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
-
-export function uploadAIDocument({ files, signal }) {
-  const formData = new FormData();
-  const developerKey = process.env.DEVELOPER_KEY
-
-  for (const file of [].concat(files)) {
-    formData.append(UPLOAD_FIELD, file, file.name || "upload.pdf");
+function validateDocumentReply(result, documentId) {
+  if (documentId && (!result.citations || result.citations.some((citation) => citation.document_id !== documentId))) {
+    throw new AIError("The PDF answer could not be verified against the selected document.", 422);
   }
-
-  return callAI(
-    UPLOAD_PATH,
-    { developerKey, formData, signal, timeoutMs: 120000 },
-    async (response) => {
-      const text = await readResponse(response);
-      if (!text.trim()) return {};
-      try {
-        return JSON.parse(text);
-      } catch {
-        return {};
-      }
-    },
-  );
+  return result;
 }
 
 export async function listAIConversations({ userId, signal }) {
@@ -451,12 +320,15 @@ export async function listAIMessages({ userId, conversationId, signal }) {
   ) {
     throw new AIError("The AI service returned invalid messages.");
   }
-  return records.map(({ id, role, content, status, created_at }) => ({
+  return records.map(({ id, role, content, status, created_at, citations, document_id, ...record }) => ({
     id,
     role,
     content,
     status,
     created_at,
+    ...(role === "assistant" && normalizeRetrievedSources(record)),
+    ...(role === "assistant" && Array.isArray(citations) && { citations: normalizeCitations(citations) }),
+    ...(role === "user" && isDocumentId(document_id) && { document_id }),
   }));
 }
 
@@ -467,11 +339,95 @@ export async function deleteAIConversation({
 }) {
   await callAI(
     `/conversations/${encodeURIComponent(conversationId)}`,
-    {
-      userId,
-      signal,
-      method: 'DELETE',
-    },
+    { userId, signal, method: 'DELETE' },
     async () => null,
   );
+}
+
+export async function listAIDocuments({ userId, signal }) {
+  const records = await callAI('/upload?domain=education', {
+    userId, signal, method: 'GET',
+  }, readJSONResponse);
+  if (!Array.isArray(records) || records.some((record) =>
+    typeof record?.id !== 'string' || typeof record.filename !== 'string'
+  )) {
+    throw new AIError('The AI service returned an invalid document list.');
+  }
+  return records.map((record) => ({
+    id: record.id,
+    filename: record.filename,
+    ...(Number.isSafeInteger(record.size_bytes) && { size_bytes: record.size_bytes }),
+    ...processingFields(record),
+  }));
+}
+
+function processingFields(record) {
+  return {
+    status: typeof record.status === 'string' && record.status.trim() ? record.status : null,
+    embedding_status: typeof record.embedding_status === 'string' && record.embedding_status.trim()
+      ? record.embedding_status
+      : null,
+    chunk_count: Number.isSafeInteger(record.chunk_count) && record.chunk_count >= 0
+      ? record.chunk_count
+      : null,
+  };
+}
+
+export async function uploadAIPDF({ userId, file, signal }) {
+  const body = new FormData();
+  body.set('domain', 'education');
+  body.append('files', file, file.name);
+  const records = await callAI('/upload', { userId, body, signal }, readJSONResponse);
+  if (!Array.isArray(records) || records.length !== 1 || typeof records[0]?.success !== 'boolean') {
+    throw new AIError('The AI service returned an invalid upload result.');
+  }
+  const result = records[0];
+  if (!result.success) {
+    throw new AIError(
+      typeof result.message === 'string' && result.message.trim()
+        ? result.message
+        : 'The AI service could not process this PDF.',
+      422,
+    );
+  }
+  if (typeof result.document_id !== 'string' || !result.document_id.trim()) {
+    throw new AIError('The AI service did not return a document ID.');
+  }
+  return {
+    id: result.document_id,
+    filename: typeof result.filename === 'string' ? result.filename : file.name,
+    size_bytes: file.size,
+    ...processingFields(result),
+  };
+}
+
+export async function listEducationSources({ userId, signal }) {
+  const records = await callAI('/uploadedu', { userId, signal, method: 'GET' }, readJSONResponse);
+  if (!Array.isArray(records)) throw new AIError('The education source list is unavailable.');
+  return records.filter((record) =>
+    typeof record?.id === 'string' && typeof record.filename === 'string'
+  ).map(({ id, filename, metadata }) => {
+    const source = metadata?.education;
+    return {
+      id,
+      filename,
+      title: typeof source?.title === 'string' && source.title.trim() ? source.title : filename,
+      authors: Array.isArray(source?.authors) ? source.authors.filter((author) => typeof author === 'string') : [],
+      citation: typeof source?.citation === 'string' ? source.citation : null,
+    };
+  });
+}
+
+export function uploadAIDocument({ files, signal }) {
+  const developerKey = process.env.DEVELOPER_UPLOAD_API_KEY || process.env.DEVELOPER_KEY;
+  if (!developerKey) throw new AIError('Shared library uploads are unavailable.', 503);
+  const body = new FormData();
+  for (const file of files) body.append('files', file);
+  return callAI('/uploadedu', { developerKey, body, signal, timeoutMs: 120000 }, async (response) => {
+    const results = await readJSONResponse(response);
+    if (!Array.isArray(results) || results.length !== files.length || results.some((result) => result?.success !== true)) {
+      throw new AIError('The AI service could not confirm every shared PDF upload.');
+    }
+    return results;
+  });
 }

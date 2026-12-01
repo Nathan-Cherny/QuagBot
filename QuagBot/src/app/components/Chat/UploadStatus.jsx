@@ -21,7 +21,7 @@ export function useUploadQueue() {
     setUploads((current) => current.filter((upload) => upload.id !== id));
   }, []);
 
-  const startUpload = useCallback(async (files) => {
+  const startUpload = useCallback(async (files, onSuccess) => {
     const list = [].concat(files ?? []);
     if (!list.length) return;
     const entries = list.map((file) => ({
@@ -37,6 +37,7 @@ export function useUploadQueue() {
     try {
       await uploadFile(list, {});
       update({ status: 'success' });
+      onSuccess?.();
       const timer = setTimeout(() => {
         timers.current.delete(timer);
         setUploads((current) => current.filter((upload) => !ids.has(upload.id)));

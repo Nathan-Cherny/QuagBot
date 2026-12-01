@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { AIError, callAI, createAIConversation, listAIConversations, listAIMessages, parseChatResponse, readResponse, sendAIMessage, streamAIMessage, uploadAIDocument } from '../src/lib/ai-backend.mjs';
+import { AIError, callAI, createAIConversation, listAIConversations, listAIDocuments, listEducationSources, listAIMessages, parseChatResponse, readResponse, sendAIMessage, uploadAIPDF } from '../src/lib/ai-backend.mjs';
 
 const completion = 'data: {"status":"completed","response":{"reply":"Washington commanded the Continental Army."}}\n\n';
 
@@ -161,134 +161,163 @@ test('rate limits preserve status and Retry-After', async (t) => {
   assert.throws(() => parseChatResponse(stream), (error) => error.status === 502 && /could not complete/.test(error.message));
 });
 
-const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-const statuses = sse('status', { status: 'received', response: null }) + sse('status', { status: 'generating', response: null });
-
-async function readEvents(stream) {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  const events = [];
-  let buffer = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop();
-    for (const line of lines) if (line) events.push(JSON.parse(line));
-  }
-  return events;
-}
-
-async function withBackend(t, handler) {
-  const server = createServer(handler);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+test('document listing forwards the account and preserves raw processing fields', async (t) => {
   const previous = process.env.AI_API_URL;
-  process.env.AI_API_URL = `http://127.0.0.1:${server.address().port}`;
+  process.env.AI_API_URL = 'https://example.test';
   t.after(() => {
-    if (previous === undefined) delete process.env.AI_API_URL; else process.env.AI_API_URL = previous;
-    server.closeAllConnections(); server.close();
+    if (previous === undefined) delete process.env.AI_API_URL;
+    else process.env.AI_API_URL = previous;
   });
-}
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://example.test/upload?domain=education');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.headers['X-User-ID'], 'verified-user');
+    return Response.json([
+      { id: 'a', filename: 'Yorktown.pdf', embedding_status: 'pending', chunk_count: 0, user_id: 'verified-user' },
+      { id: 'b', filename: 'Notes.pdf', status: 'new-backend-value', chunk_count: 12 },
+    ]);
+  });
+  assert.deepEqual(await listAIDocuments({ userId: 'verified-user' }), [
+    { id: 'a', filename: 'Yorktown.pdf', status: null, embedding_status: 'pending', chunk_count: 0 },
+    { id: 'b', filename: 'Notes.pdf', status: 'new-backend-value', embedding_status: null, chunk_count: 12 },
+  ]);
+});
 
-test('streamAIMessage forwards deltas as they arrive, before the backend finishes', async (t) => {
-  let finish;
-  const finished = new Promise((resolve) => { finish = resolve; });
-  await withBackend(t, (req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    // Split an event across two writes to prove partial blocks are buffered.
-    const first = sse('delta', { delta: 'General Howe ' });
-    res.write(statuses + first.slice(0, 20));
-    setTimeout(() => res.write(first.slice(20) + sse('delta', { delta: 'was British.' })), 10);
-    finished.then(() => res.end(sse('status', { status: 'completed', response: { reply: 'General Howe was British.' } }) + 'data: [DONE]\n\n'));
+test('streams progress and delta events split across SSE chunks', async (t) => {
+  const previous = process.env.AI_API_URL;
+  process.env.AI_API_URL = 'https://example.test';
+  t.after(() => {
+    if (previous === undefined) delete process.env.AI_API_URL;
+    else process.env.AI_API_URL = previous;
   });
-  const stream = await streamAIMessage({ userId: 'user', conversationId: 'c1', message: 'Who was Howe?' });
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  const seen = [];
-  let buffer = '';
-  while (seen.length < 2) {
-    const { done, value } = await reader.read();
-    assert.ok(!done, 'stream ended before deltas arrived');
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop();
-    for (const line of lines) if (line) seen.push(JSON.parse(line));
-  }
-  // The backend has not completed yet, but both deltas are already available.
-  assert.deepEqual(seen, [{ type: 'delta', text: 'General Howe ' }, { type: 'delta', text: 'was British.' }]);
-  finish();
-  const rest = await readEvents(new ReadableStream({
-    async start(controller) {
-      controller.enqueue(new TextEncoder().encode(buffer));
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        controller.enqueue(value);
+  const encoder = new TextEncoder();
+  let stream;
+  const body = new ReadableStream({ start(controller) { stream = controller; } });
+  t.mock.method(globalThis, 'fetch', async () =>
+    new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }));
+  const updates = [];
+  const result = sendAIMessage({
+    userId: 'verified-user',
+    conversationId: 'server-id',
+    message: 'What happened?',
+    onUpdate(event) {
+      updates.push(event);
+      if (event.type === 'delta') {
+        stream.enqueue(encoder.encode('data: {"status":"completed","response":{"reply":"Final reply"}}\n\n'));
+        stream.close();
       }
-      controller.close();
     },
-  }));
-  assert.deepEqual(rest, [{ type: 'done', reply: 'General Howe was British.' }]);
-});
-
-test('streamAIMessage reports mid-answer failures as an error event and early failures as rejections', async (t) => {
-  await withBackend(t, (req, res) => {
-    if (req.headers['x-user-id'] === 'missing') { res.writeHead(404); res.end('nope'); return; }
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.write(sse('delta', { delta: 'Partial ' }));
-    setTimeout(() => res.end(sse('status', { status: 'failed', response: null })), 10);
   });
-  const events = await readEvents(await streamAIMessage({ userId: 'user', conversationId: 'c1', message: 'Hi' }));
-  assert.deepEqual(events[0], { type: 'delta', text: 'Partial ' });
-  assert.equal(events[1].type, 'error');
-  assert.equal(events[1].status, 502);
-  assert.match(events[1].message, /could not complete/);
-  await assert.rejects(streamAIMessage({ userId: 'missing', conversationId: 'c1', message: 'Hi' }), (error) => error.status === 404);
+  stream.enqueue(encoder.encode('data: {"status":"searching"}\r\n\r'));
+  stream.enqueue(encoder.encode('\nevent: delta\ndata: {"text":"Partial reply"}\n\n'));
+  assert.deepEqual(await result, { reply: 'Final reply' });
+  assert.deepEqual(updates, [
+    { type: 'progress', label: 'searching' },
+    { type: 'delta', text: 'Partial reply' },
+  ]);
 });
 
-test('streamAIMessage errors when the backend ends without a completed answer, and wraps JSON replies', async (t) => {
-  await withBackend(t, (req, res) => {
-    if (req.headers['x-user-id'] === 'json') {
-      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"reply":"Plain answer"}'); return;
-    }
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    res.end(sse('delta', { delta: 'Cut off' }));
-  });
-  const events = await readEvents(await streamAIMessage({ userId: 'user', conversationId: 'c1', message: 'Hi' }));
-  assert.equal(events.at(-1).type, 'error');
-  assert.match(events.at(-1).message, /ended without an answer/);
-  assert.deepEqual(await readEvents(await streamAIMessage({ userId: 'json', conversationId: 'c1', message: 'Hi' })), [{ type: 'done', reply: 'Plain answer' }]);
-});
-
-test('parseChatResponse ignores delta events and still returns the completed reply', () => {
-  const stream = statuses + sse('delta', { delta: 'Hello' }) + sse('status', { status: 'completed', response: { reply: 'Hello' } });
-  assert.deepEqual(parseChatResponse(stream), { reply: 'Hello' });
-});
-
-test('uploadAIDocument sends multipart/form-data to /uploadedu with the verified user id', async (t) => {
-  let seen;
-  const server = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    seen = { method: req.method, path: req.url, userId: req.headers['x-user-id'], contentType: req.headers['content-type'], body: Buffer.concat(chunks).toString('latin1') };
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end('{"status":"ok"}');
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+test('uploads a PDF as education multipart and preserves processing fields', async (t) => {
   const previous = process.env.AI_API_URL;
-  process.env.AI_API_URL = `http://127.0.0.1:${server.address().port}`;
+  process.env.AI_API_URL = 'https://example.test';
   t.after(() => {
-    if (previous === undefined) delete process.env.AI_API_URL; else process.env.AI_API_URL = previous;
-    server.closeAllConnections(); server.close();
+    if (previous === undefined) delete process.env.AI_API_URL;
+    else process.env.AI_API_URL = previous;
   });
-  const file = new File(['%PDF-1.4 test'], 'notes.pdf', { type: 'application/pdf' });
-  assert.deepEqual(await uploadAIDocument({ userId: 'verified-supabase-user', files: [file, new File(['%PDF-1.4 two'], 'two.pdf', { type: 'application/pdf' })] }), { status: 'ok' });
-  assert.equal(seen.method, 'POST');
-  assert.equal(seen.path, '/uploadedu');
-  assert.equal(seen.userId, 'verified-supabase-user');
-  assert.match(seen.contentType, /^multipart\/form-data; boundary=/);
-  assert.match(seen.body, /name="files"; filename="notes\.pdf"/);
-  assert.match(seen.body, /name="files"; filename="two\.pdf"/);
-  assert.match(seen.body, /%PDF-1\.4 test/);
+  const file = new File(['%PDF-1.7'], 'Yorktown.pdf', { type: 'application/pdf' });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://example.test/upload');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers['X-User-ID'], 'verified-user');
+    assert.equal(options.headers['Content-Type'], undefined);
+    assert.equal(options.body.get('domain'), 'education');
+    assert.equal(options.body.getAll('files').length, 1);
+    assert.equal(options.body.get('files').name, file.name);
+    assert.equal(await options.body.get('files').text(), '%PDF-1.7');
+    return Response.json([{
+      success: true, document_id: 'uploaded-id', filename: file.name,
+      status: 'uploaded', embedding_status: 'completed', chunk_count: 1,
+    }], { status: 201 });
+  });
+  assert.deepEqual(await uploadAIPDF({ userId: 'verified-user', file }), {
+    id: 'uploaded-id', filename: 'Yorktown.pdf', size_bytes: file.size,
+    status: 'uploaded', embedding_status: 'completed', chunk_count: 1,
+  });
+});
+
+test('validates the citation payload for a selected PDF', async (t) => {
+  const documentId = '11111111-2222-4333-8444-555555555555';
+  const citation = {
+    number: 1, document_id: documentId, filename: 'Notes.pdf',
+    page_number: 7, section_name: null,
+  };
+  const reply = 'Printed materials [1].';
+  let citations = [citation];
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(JSON.parse(options.body).document_id, documentId);
+    assert.equal(options.headers['X-User-ID'], 'student');
+    return Response.json({ reply, citations });
+  });
+  const input = { userId: 'student', conversationId: 'existing', message: 'What did it tax?', documentId };
+  const priorURL = process.env.AI_API_URL;
+  const priorMaintenance = process.env.AI_MAINTENANCE_MODE;
+  process.env.AI_API_URL = 'https://rawberry.example';
+  process.env.AI_MAINTENANCE_MODE = 'false';
+  t.after(() => {
+    if (priorURL === undefined) delete process.env.AI_API_URL;
+    else process.env.AI_API_URL = priorURL;
+    if (priorMaintenance === undefined) delete process.env.AI_MAINTENANCE_MODE;
+    else process.env.AI_MAINTENANCE_MODE = priorMaintenance;
+  });
+  assert.deepEqual(await sendAIMessage(input), { reply, citations });
+  for (const invalid of [undefined, [{ ...citation, page_number: 0 }], [{ ...citation, document_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }]]) {
+    citations = invalid;
+    await assert.rejects(sendAIMessage(input), { status: 422 });
+  }
+});
+
+test('education sources use the authenticated RAWBerry API', async (t) => {
+  const priorURL = process.env.AI_API_URL;
+  const priorMaintenance = process.env.AI_MAINTENANCE_MODE;
+  process.env.AI_API_URL = 'https://rawberry.example';
+  process.env.AI_MAINTENANCE_MODE = 'false';
+  t.after(() => {
+    if (priorURL === undefined) delete process.env.AI_API_URL;
+    else process.env.AI_API_URL = priorURL;
+    if (priorMaintenance === undefined) delete process.env.AI_MAINTENANCE_MODE;
+    else process.env.AI_MAINTENANCE_MODE = priorMaintenance;
+  });
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const { pathname } = new URL(url);
+    requests.push([pathname, options.method, options.headers['X-User-ID'], options.body]);
+    if (pathname === '/uploadedu') {
+      return Response.json([{
+        id: 'textbook', filename: 'notes.json', user_id: 'corpus:education',
+        metadata: { education: { title: 'The Revolution', authors: ['A. Author'], citation: 'Author, 2026.' } },
+      }]);
+    }
+    assert.fail(`Unexpected RAWBerry path: ${pathname}`);
+  });
+  assert.deepEqual(await listEducationSources({ userId: 'student' }), [{
+    id: 'textbook', filename: 'notes.json', title: 'The Revolution', authors: ['A. Author'], citation: 'Author, 2026.',
+  }]);
+  assert.deepEqual(requests, [['/uploadedu', 'GET', 'student', undefined]]);
+});
+
+test('preserves RAWBerry source metadata in both JSON replies and SSE completions', () => {
+  const source = {
+    document_id: 'source-id', filename: 'Stamp Act.pdf', chunk_index: 0,
+    excerpt: 'Printed materials were taxed.', page_number: 4,
+    source_start_line: 12, source_end_line: 15,
+  };
+  const result = { reply: 'Printed materials.', retrieval_match_percent: 73, sources: [source] };
+  const payload = { ...result, sources: [source, source, { filename: 'incomplete' }] };
+  assert.deepEqual(parseChatResponse(JSON.stringify(payload), 'application/json'), result);
+  assert.deepEqual(parseChatResponse(`data: ${JSON.stringify({ status: 'completed', response: payload })}\n\n`), result);
+
+  const withoutPage = { ...source, page_number: null, source_start_line: null, source_end_line: null };
+  assert.deepEqual(parseChatResponse(JSON.stringify({ reply: result.reply, sources: [withoutPage] }), 'application/json'), {
+    reply: result.reply, sources: [withoutPage],
+  });
 });

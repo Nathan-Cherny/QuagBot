@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Download, Share2 } from 'lucide-react';
+import { Download, Settings2, Share2 } from 'lucide-react';
+import { chatToolbarButton, chatToolbarLabel } from '../ui/styles';
 import ShareChatDialog from './ShareChatDialog';
 import { chatExportFilename, createChatTranscript, exportableMessages } from '../../../lib/chatExport';
 
-const ACTION = 'inline-flex cursor-pointer items-center gap-space-2 rounded-card border border-transparent px-space-3 py-space-2 text-sm focus-visible:outline-2 focus-visible:outline-important-border disabled:cursor-not-allowed disabled:opacity-50';
-
-export default function ChatExport({ title, messages, disabled }) {
+export default function ChatExport({ title, messages, disabled, onOpenSettings, practiceExamAction }) {
   const [status, setStatus] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
   const unavailable = disabled || !exportableMessages(messages).length;
@@ -29,15 +28,22 @@ export default function ChatExport({ title, messages, disabled }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-space-2">
-      <button type="button" className={`${ACTION} bg-accent font-medium text-accent-contrast enabled:hover:brightness-95`} onClick={() => setShareOpen(true)} disabled={unavailable} title="Share a public read-only snapshot">
-        <Share2 size={16} aria-hidden="true" /> Share
+    <div role="group" aria-label="Chat actions" className="flex shrink-0 items-center gap-0.5 rounded-xl border border-border bg-bg p-0.5">
+      {practiceExamAction}
+      <button type="button" className={chatToolbarButton} onClick={() => setShareOpen(true)}
+        disabled={unavailable} aria-label="Share chat" title="Share a public read-only snapshot">
+        <Share2 size={17} aria-hidden="true" /> <span className={chatToolbarLabel}>Share</span>
       </button>
-      <button type="button" className={`${ACTION} text-text-muted enabled:hover:bg-navbar-bg enabled:hover:text-text`} onClick={download} disabled={unavailable} title="Download this conversation as a text file">
-        <Download size={16} aria-hidden="true" /> Export
+      <button type="button" className={`${chatToolbarButton} w-8 px-0`} onClick={download}
+        disabled={unavailable} aria-label="Export chat" title="Download this conversation as a text file">
+        <Download size={17} aria-hidden="true" />
+      </button>
+      <button type="button" className={`${chatToolbarButton} w-8 px-0`} onClick={onOpenSettings}
+        aria-label="Chat settings" title="Chat settings">
+        <Settings2 size={17} aria-hidden="true" />
       </button>
       {shareOpen && <ShareChatDialog messages={messages} title={title} onClose={() => setShareOpen(false)} />}
-      <span role="status" className="basis-full text-right text-xs text-text-muted empty:hidden">{status}</span>
+      <span role="status" className="absolute right-2 top-full z-10 rounded-card bg-surface px-2 py-1 text-right text-xs text-text-muted empty:hidden">{status}</span>
     </div>
   );
 }

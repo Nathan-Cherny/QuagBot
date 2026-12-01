@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Ellipsis, Funnel, Pencil, Search, Trash2, Share2, X, ArrowUp, ArrowDown } from 'lucide-react';
+import Link from 'next/link';
+import { BookOpen, Files, Check, Ellipsis, Funnel, Pencil, Search, Trash2, Share2, X, ArrowUp, ArrowDown } from 'lucide-react';
 import ShareChatDialog from './ShareChatDialog';
 import { sidebarTitle } from '../ui/styles';
 import NewChatButton from './NewChatButton';
@@ -15,7 +16,7 @@ function closeMenu(event) {
   menu.querySelector('summary').focus();
 }
 
-function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat, onRenameChat, loading, syncError }) {
+function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat, onRenameChat, loading, syncError, deletingId, deleteError }) {
   const historyRef = useRef(null);
   const [query, setQuery] = useState('');
   const [sharingChat, setSharingChat] = useState(null);
@@ -68,11 +69,13 @@ function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat,
   }
 
   return (
-    <div ref={historyRef} className="w-56 max-w-full">
+    <div ref={historyRef} className="flex h-full min-h-0 w-[calc(14rem+30px)] max-w-full flex-col">
       {sharingChat && <ShareChatDialog key={sharingChat.id} messages={sharingChat.content} title={sharingChat.title} onClose={() => setSharingChat(null)} />}
-      <div className="mb-space-4 flex justify-center border-b border-border pb-space-4">
-        <NewChatButton onClick={onNewChat} />
-      </div>
+      <nav aria-label="Study navigation" className="mb-space-4 shrink-0 space-y-1 border-b border-border pb-space-3">
+        <div className="mb-space-2 flex justify-center"><NewChatButton onClick={onNewChat} /></div>
+        <Link href="/classrooms" className={menuItem}><BookOpen size={16} aria-hidden="true" /> Classrooms</Link>
+        <Link href="/documents" className={menuItem}><Files size={16} aria-hidden="true" /> Documents</Link>
+      </nav>
       <div className="mb-space-2 flex items-center justify-between gap-space-2">
         <h2 className={sidebarTitle}>Chat History</h2>
         <details className="relative shrink-0">
@@ -93,7 +96,9 @@ function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat,
         <Search size={15} aria-hidden="true" className="shrink-0 text-text-muted" />
         <input type="search" aria-label="Search conversation titles and saved messages" placeholder="Search chats…" value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent py-space-2 text-sm text-text outline-none" />
       </div>
-      <p className="mb-space-3 text-xs text-text-muted">Saved in browser.</p>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {deletingId && <p role="status" className="mb-space-3 text-xs text-text-muted">Deleting chat…</p>}
+      {deleteError && <p role="alert" className="mb-space-3 text-xs text-error">{deleteError}</p>}
       {syncError && <p role="status" className="mb-space-3 text-xs text-text-muted">{syncError}</p>}
       {loading && <p role="status" className="mb-space-2 text-xs text-text-muted">Loading saved conversations…</p>}
       {!loading && chats.length === 0 && <p className="text-sm text-text-muted">Your conversations will appear here after your first message.</p>}
@@ -103,7 +108,7 @@ function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat,
           <h3 className="mb-space-1 px-space-2 text-xs font-semibold text-text-muted">{label}</h3>
           <ul className="flex flex-col gap-space-1">
             {items.map((chat) => (
-              <li key={chat.id} className={`group rounded-card ${chat.id === activeChat ? 'bg-navbar-bg' : 'hover:bg-bg'}`}>
+              <li key={chat.id} className={`group rounded-card ${chat.id === activeChat ? 'bg-selected-chat-bg' : 'hover:bg-bg'}`}>
                 {editingId === chat.id ? (
                   <form onSubmit={(event) => saveTitle(event, chat.id)} className="p-space-2" onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setEditingId(null); } }}>
                     <input autoFocus aria-label="Conversation title" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} className="w-full rounded-card border border-border bg-surface px-space-2 py-space-1 text-sm focus:outline-important-border" />
@@ -121,7 +126,7 @@ function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat,
                         <button type="button" onClick={(event) => { closeMenu(event); setSharingChat(chat); }} disabled={!chat.content.length} className={menuItem}><Share2 size={15} aria-hidden="true" /> Share</button>
                         <button type="button" onClick={(event) => { closeMenu(event); setEditingId(chat.id); setTitle(chat.title); }} className={menuItem}><Pencil size={15} aria-hidden="true" /> Rename</button>
                         <div className="my-space-1 border-t border-border" />
-                        <button type="button" onClick={(event) => { closeMenu(event); onDeleteChat(chat.id); }} className={`${menuItem} text-error hover:bg-danger-bg`}><Trash2 size={15} aria-hidden="true" /> Delete</button>
+                        <button type="button" onClick={(event) => { closeMenu(event); onDeleteChat(chat.id); }} disabled={Boolean(deletingId)} className={`${menuItem} text-error hover:bg-danger-bg`}><Trash2 size={15} aria-hidden="true" /> Delete</button>
                       </div>
                     </details>
                   </div>
@@ -131,6 +136,7 @@ function ChatHistory({ chats, onSelectChat, activeChat, onNewChat, onDeleteChat,
           </ul>
         </section>
       ))}
+      </div>
     </div>
   );
 }

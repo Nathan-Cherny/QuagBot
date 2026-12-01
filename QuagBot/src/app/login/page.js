@@ -42,7 +42,8 @@ function LogIn() {
       setError(error.message);
       return;
     }
-    if (data.user?.user_metadata?.account_type === "teacher") {
+    const { data: profile } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+    if (profile?.role === 'teacher' || data.user?.user_metadata?.account_type === "teacher") {
       setTeacherMode(true);
       router.push("/teacherdash");
       router.refresh();

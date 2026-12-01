@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, PlugZap } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { handleSubmit } from "./submission";
 import PageWrapper from "../components/Layout/PageWrapper";
 import {
@@ -15,13 +15,11 @@ import {
   buttonPrimary,
   buttonStack,
   card,
-  cardRow,
   cardRowInput,
   iconButton,
   pageTitle,
   required,
   rowLabel,
-  rowValueConnect,
 } from "../components/ui/styles";
 
 function SignUp() {
@@ -30,7 +28,6 @@ function SignUp() {
   const [password, setPassword] = useState("");
   const [accountType, setAccountType] = useState("Student");
   const [showPassword, setShowPassword] = useState(false);
-  const [connectedTeacher] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -121,25 +118,6 @@ function SignUp() {
               <option value="Teacher">Teacher</option>
             </select>
           </label>
-
-          {accountType === "Student" && (
-            <div className={cardRow}>
-              <span className={rowLabel}>Teacher to connect to</span>
-              <span className={rowValueConnect}>
-                {connectedTeacher ?? "Not connected"}
-                {!connectedTeacher && (
-                  <button
-                    type="button"
-                    className={iconButton}
-                    title="Connect to your teacher"
-                    aria-label={"Connect"}
-                  >
-                    <PlugZap size={16} />
-                  </button>
-                )}
-              </span>
-            </div>
-          )}
         </div>
 
         {error && <p className={authError} role="alert">{error}</p>}

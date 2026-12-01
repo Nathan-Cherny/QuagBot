@@ -1,177 +1,130 @@
-function requestError(message, status, retryAfter) {
-  const error = new Error(message);
-  error.status = status;
-  const seconds = Number(retryAfter);
-  error.retryAfter = Number.isFinite(seconds) && seconds > 0 ? seconds : 30;
-  return error;
-}
+import { addSavedChatContext } from '../historySync.mjs';
 
-async function request(path, { signal, body, method = "GET" } = {}) {
-  // FormData must not get a JSON Content-Type: the browser sets multipart plus
-  // its boundary itself, and JSON.stringify(FormData) would send just "{}".
-  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+async function request(path, { signal, body, method = 'GET', onUpdate } = {}) {
   const response = await fetch(path, {
     method,
-    headers: isForm ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-    cache: "no-store",
+    headers: {
+      'Content-Type': 'application/json',
+      ...(onUpdate && { Accept: 'application/x-ndjson' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
     signal,
   });
-
+  const remaining = response.headers.get('X-QuagBot-Messages-Remaining');
+  if (remaining === '16' && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have 16 messages left today.' }));
+  }
+  if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
+    return readReplyStream(response, onUpdate);
+  }
+  if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw requestError(
-      data?.error ??
-        `AI request failed (${response.status}). Please try again.`,
-      response.status,
-      response.headers.get("retry-after"),
-    );
+    const error = new Error(data?.error ?? `AI request failed (${response.status}). Please try again.`);
+    error.status = response.status;
+    error.code = data?.code;
+    if (error.code === 'DAILY_MESSAGE_LIMIT' && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: error.message }));
+    }
+    const retryAfter = Number(response.headers.get('retry-after'));
+    error.retryAfter = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 30;
+    throw error;
   }
-  if (!data)
-    throw new Error(
-      "The AI service returned an invalid response. Please try again.",
-    );
+  if (!data) throw new Error('The AI service returned an invalid response. Please try again.');
   return data;
 }
 
+async function readReplyStream(response, onUpdate) {
+  if (!response.body) throw new Error('The AI service returned an empty answer.');
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'completed') {
+          const { type, ...result } = event;
+          return result;
+        }
+        if (event.type === 'error') {
+          throw Object.assign(new Error(event.error), {
+            status: event.status,
+            retryAfter: event.retryAfter,
+          });
+        }
+        onUpdate?.(event);
+      }
+    }
+    throw new Error('The AI service ended without an answer. Please try again.');
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 export async function createConversation(title, options) {
-  const data = await request("/api/conversations", {
-    ...options,
-    method: "POST",
-    body: { title },
-  });
-  if (typeof data.id !== "string" || !data.id.trim())
-    throw new Error(
-      "The AI service did not provide a conversation ID. Please try again.",
-    );
+  const data = await request('/api/conversations', { ...options, method: 'POST', body: { title } });
+  if (typeof data.id !== 'string' || !data.id.trim()) throw new Error('The AI service did not provide a conversation ID. Please try again.');
   return data;
 }
 
 export async function sendMessage(conversationId, message, options) {
-  const data = await request("/api/messages", {
-    ...options,
-    method: "POST",
-    body: { conversationId, message },
-  });
-  if (typeof data.reply !== "string" || !data.reply.trim())
-    throw new Error(
-      "The AI service returned an empty answer. Please try again.",
-    );
+  const data = await request('/api/messages', { ...options, method: 'POST', body: { conversationId, message, ...(options?.documentId && { documentId: options.documentId }) } });
+  if (typeof data.reply !== 'string' || !data.reply.trim()) throw new Error('The AI service returned an empty answer. Please try again.');
   return data;
 }
 
-// Sends a message and reports the answer as it is written. `onDelta(text)` is
-// called with the full text so far each time more arrives; the returned
-// promise resolves with the final { reply }.
-export async function streamMessage(
-  conversationId,
-  message,
-  { signal, onDelta } = {},
-) {
-  const response = await fetch("/api/messages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ conversationId, message, stream: true }),
-    cache: "no-store",
+export function streamMessage(conversationId, message, { signal, onDelta } = {}) {
+  let partial = '';
+  return sendMessage(conversationId, message, {
     signal,
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => null);
-    throw requestError(
-      data?.error ??
-        `AI request failed (${response.status}). Please try again.`,
-      response.status,
-      response.headers.get("retry-after"),
-    );
-  }
-  if (!response.body)
-    throw new Error(
-      "The AI service returned an invalid response. Please try again.",
-    );
-
-  let partial = "";
-  let reply = null;
-  function handleLine(line) {
-    if (!line.trim()) return;
-    let event;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      throw new Error(
-        "The AI service returned an invalid response. Please try again.",
-      );
-    }
-    if (event.type === "delta" && typeof event.text === "string") {
+    onUpdate(event) {
+      if (event.type !== 'delta') return;
       partial += event.text;
       onDelta?.(partial);
-    } else if (event.type === "done") {
-      reply = event.reply;
-    } else if (event.type === "error") {
-      throw requestError(
-        event.message || "The AI service could not respond. Please try again.",
-        event.status,
-        event.retryAfter,
-      );
+    },
+  });
+}
+
+export async function sendConversationMessage({ conversationId, title, message, documentId, priorMessages, signal, onLink, onUpdate }) {
+  if (conversationId) {
+    try {
+      return await sendMessage(conversationId, message, { signal, onUpdate, documentId });
+    } catch (error) {
+      if (error.status !== 404 || signal?.aborted || documentId) throw error;
     }
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop();
-      lines.forEach(handleLine);
-    }
-    handleLine(buffer + decoder.decode());
-  } finally {
-    reader.cancel().catch(() => {});
-  }
-  if (typeof reply !== "string" || !reply.trim())
-    throw new Error(
-      "The AI service returned an empty answer. Please try again.",
-    );
-  return { reply };
+  signal?.throwIfAborted();
+  const outgoingText = documentId ? message : addSavedChatContext(message, priorMessages);
+  const conversation = await createConversation(title, { signal });
+  signal?.throwIfAborted();
+  onLink(conversation.id, outgoingText);
+  return sendMessage(conversation.id, outgoingText, { signal, onUpdate, documentId });
 }
 
 export async function listConversations(options) {
-  const data = await request("/api/conversations", options);
-  if (!Array.isArray(data))
-    throw new Error("Conversation history could not be loaded.");
+  const data = await request('/api/conversations', options);
+  if (!Array.isArray(data)) throw new Error('Conversation history could not be loaded.');
   return data;
 }
 
 export async function listMessages(conversationId, options) {
-  const data = await request(
-    `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-    options,
-  );
-  if (!Array.isArray(data)) throw new Error("Messages could not be loaded.");
+  const data = await request(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, options);
+  if (!Array.isArray(data)) throw new Error('Messages could not be loaded.');
   return data;
 }
 
 export async function deleteConversation(conversationId, options) {
-  const data = await request(`/api/conversations`, {
+  await request(`/api/conversations/${encodeURIComponent(conversationId)}`, {
     ...options,
-    method: "DELETE",
-    body: { conversationId },
+    method: 'DELETE',
   });
-  if (/*typeof data?.deleted !== true*/ false)
-    throw new Error("Conversation could not be deleted.");
-  return data;
-}
-
-// Accepts a File, an array of Files, or a FormData that already holds them
-// under "files". The backend takes a list, so each file is its own "files" part.
-export async function uploadFile(file, options) {
-  let body = file;
-  if (!(file instanceof FormData)) {
-    body = new FormData();
-    for (const f of [].concat(file)) body.append("files", f);
-  }
-  return request("/api/upload", { ...options, method: "POST", body });
 }

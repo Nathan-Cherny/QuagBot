@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createReplyReveal } from "../lib/replyReveal.mjs";
+import { isDocumentId } from "../lib/pdfCitations.mjs";
+import { RateWarningPopup } from "./components/Chat/RateWarning";
 import ChatWindow from "./components/Chat/ChatWindow";
 import Sidebar from "./components/Layout/Sidebar";
 import ChatHistory from "./components/Chat/ChatHistory";
 import MobileHistory from "./components/Chat/MobileHistory";
 import ChatSettings from "./components/Chat/ChatSettings";
 import PageWrapper from "./components/Layout/PageWrapper";
-import { createConversation, streamMessage, listConversations, listMessages } from "../lib/api/chat";
+import { deleteConversation, sendConversationMessage, listConversations, listMessages } from "../lib/api/chat";
 import { getOutageReply } from "../lib/chat";
 import {
   GeneratePracticeExam,
@@ -27,8 +30,11 @@ const INITIAL_MESSAGE = {
   text: "Hi! I'm QuagBot, your Revolutionary War study companion.\n\nWhat would you like to learn today? Choose a question below or type your own.",
 };
 
-function Home() {
+function Home({ activity, activityUserId, activityNotice } = {}) {
   const [isLoading, setIsLoading] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [streamProgress, setStreamProgress] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [explanationLevel, setExplanationLevel] = useState('medium');
   const [messages, setMessages] = useState([INITIAL_MESSAGE]);
   const [textSize, setTextSize] = useState(DEFAULT_PREFERENCES.textSize);
@@ -41,12 +47,17 @@ function Home() {
   const [historyCanSave, setHistoryCanSave] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [chatVersion, setChatVersion] = useState(0);
+  const [showActivityDraft, setShowActivityDraft] = useState(true);
   const pendingReply = useRef(null);
   const chatsRef = useRef([]);
   const identityRef = useRef(null);
   const activeChatRef = useRef(null);
   const historyRequest = useRef(null);
   const messageRequest = useRef(null);
+  const deleteRequest = useRef(null);
+  const [deletingId, setDeletingId] = useState(null);
+  const [deleteError, setDeleteError] = useState(null);
+  const [initialDocument, setInitialDocument] = useState(null);
   const hiddenIds = useRef(new Set());
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(null);
@@ -119,7 +130,6 @@ function Home() {
     }, 1000);
     return () => clearInterval(timer);
   }, [cooldownSeconds]);
-  const [conversationUnavailable, setConversationUnavailable] = useState(false);
   const [failedQuestion, setFailedQuestion] = useState(null);
   const [requestError, setRequestError] = useState(null);
 
@@ -132,6 +142,20 @@ function Home() {
       restoredIdentity = identity;
       identityRef.current = identity;
       activeChatRef.current = null;
+      deleteRequest.current?.controller.abort();
+      deleteRequest.current = null;
+      setDeletingId(null);
+      setShowActivityDraft(user?.id === activityUserId);
+      setDeleteError(null);
+      const url = new URL(window.location.href);
+      const filename = url.searchParams.get("askDocument");
+      const documentId = url.searchParams.get("askDocumentId");
+      setInitialDocument(filename && isDocumentId(documentId) ? { id: documentId, filename } : null);
+      if (url.searchParams.has("askDocument")) {
+        url.searchParams.delete("askDocument");
+        url.searchParams.delete("askDocumentId");
+        window.history.replaceState(window.history.state, "", url);
+      }
       historyRequest.current?.abort();
       messageRequest.current?.abort();
       setHistoryLoading(false);
@@ -142,10 +166,11 @@ function Home() {
       setCooldownSeconds(0);
       setMessageSyncError(null);
       hiddenIds.current = new Set();
-      setConversationUnavailable(false);
       pendingReply.current?.abort();
       pendingReply.current = null;
       setIsLoading(false);
+      setStreamingText("");
+      setStreamProgress(null);
       setFailedQuestion(null);
       setRequestError(null);
       setActiveChat(null);
@@ -196,12 +221,13 @@ function Home() {
     return () => {
       disposed = true;
       unsubscribe();
+      deleteRequest.current?.controller.abort();
       pendingReply.current?.abort();
       historyRequest.current?.abort();
       messageRequest.current?.abort();
       identityRef.current = null;
     };
-  }, [refreshHistory, updateChats]);
+  }, [activityUserId, refreshHistory, updateChats]);
 
   useEffect(() => {
     if (!storageKey || !historyCanSave) return;
@@ -243,7 +269,7 @@ function Home() {
         backendConversationId:
           backendConversationId ?? existing?.backendConversationId ?? null,
         id,
-        title: existing?.renamed ? existing.title : title,
+        title: existing?.title ?? title,
         content,
         updatedAt: Date.now(),
       };
@@ -251,7 +277,7 @@ function Home() {
     });
   }
 
-  async function sendTextToBot(text, isRetry = false, isPDF = false) {
+  async function sendTextToBot(text, isRetry = false, isPDF = false, documentId, linkedDocument) {
     if (
       !storageKey ||
       pendingReply.current ||
@@ -259,18 +285,31 @@ function Home() {
       !text.trim()
     )
       return;
-    if (archived || emptyHistory || conversationUnavailable || isRestoring || remotePending) return;
+    if (isRestoring || remotePending || (deleteRequest.current && deleteRequest.current.id === activeChatRef.current)) return;
+    if (isRetry && messages.at(-1)?.role !== "user") return;
+    if (isRetry) {
+      documentId = messages.at(-1)?.documentId;
+      linkedDocument = messages.at(-1)?.linkedDocument;
+    }
     text = text.trim();
-    const outgoingText = prepareMessage(text, explanationLevel, isPDF);
     const id = activeChat ?? crypto.randomUUID();
-    const content = isRetry
-      ? messages
+    const existingChat = chatsRef.current.find((chat) => chat.id === id);
+    const priorMessages = isRetry ? messages.slice(0, -1) : messages;
+    const filename = linkedDocument?.filename;
+    const question = filename && !documentId && !text.includes(filename)
+      ? `If available, use the uploaded document named ${JSON.stringify(filename)}.\n\n${text}`
+      : text;
+    const outgoingText = (isRetry && messages.at(-1)?.remoteText) || prepareMessage(question, explanationLevel, isPDF);
+    let content = isRetry
+      ? [...priorMessages, { ...messages.at(-1), remoteText: outgoingText }]
       : [
           ...messages,
           {
             id: crypto.randomUUID(),
             role: "user",
             remoteText: outgoingText,
+            ...(documentId && { documentId }),
+            ...(linkedDocument && { linkedDocument }),
             text: isPDF
               ? MAKE_EXAM_MSG
               : text,
@@ -278,10 +317,17 @@ function Home() {
         ];
 
     activeChatRef.current = id;
+    setInitialDocument(null);
     setActiveChat(id);
     setMessages(content);
+    setStreamingText("");
     saveConversation(id, content);
     if (maintenance || Date.now() < cooldownUntil.current) {
+      if (documentId) {
+        setFailedQuestion(text);
+        setRequestError("PDF answers are temporarily unavailable. Try again when the AI service is available.");
+        return;
+      }
       const completed = [
         ...content,
         {
@@ -298,42 +344,50 @@ function Home() {
       return;
     }
     const controller = new AbortController();
-    // Reused for the streaming preview and the final message so React keeps one element.
-    const botMessageId = crypto.randomUUID();
     pendingReply.current = controller;
+    const reveal = createReplyReveal({
+      signal: controller.signal,
+      paced: !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !document.hidden,
+      onText: (chunk) => setStreamingText((current) => current + chunk),
+    });
     setFailedQuestion(null);
     setRequestError(null);
     setIsLoading(true);
+    let receivedText = false;
+    let interrupted = false;
     try {
-      let backendId = chats.find(
-        (chat) => chat.id === id,
-      )?.backendConversationId;
-      if (!backendId) {
-        const conversation = await createConversation(text.slice(0, 80), {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        backendId = conversation.id;
-        saveConversation(id, content, backendId);
-      }
-      // Show the answer as it arrives. Practice exams are JSON that only makes
-      // sense once complete, so those wait for the final reply.
-      let { reply } = await streamMessage(backendId, outgoingText, {
+      const result = await sendConversationMessage({
+        conversationId: existingChat?.backendConversationId,
+        title: (existingChat?.title || text).slice(0, 80),
+        message: outgoingText,
+        documentId,
+        priorMessages,
         signal: controller.signal,
-        onDelta: isPDF
-          ? undefined
-          : (partial) => {
-              if (controller.signal.aborted) return;
-              setMessages([
-                ...content,
-                { id: botMessageId, role: "quagbot", text: partial, source: "ai", streaming: true },
-              ]);
-            },
+        onUpdate(event) {
+          if (controller.signal.aborted || pendingReply.current !== controller) return;
+          if (event.type === "progress") setStreamProgress(event.label);
+          if (event.type === "delta") {
+            if (!receivedText) setStreamProgress(null);
+            receivedText = true;
+            if (!isPDF) reveal.push(event.text);
+          }
+        },
+        onLink(backendId, linkedText) {
+          setStreamProgress(null);
+          content = [...priorMessages, { ...content.at(-1), remoteText: linkedText }];
+          setMessages(content);
+          saveConversation(id, content, backendId);
+        },
       });
       if (controller.signal.aborted) return;
+      let { reply } = result;
+      const { citations, sources, retrieval_match_percent: matchPercent } = result;
       if (typeof reply !== "string" || !reply.trim()) {
         throw new Error("Empty response");
       }
+      if (document.hidden) reveal.stop(true);
+      else await reveal.finish();
+      if (controller.signal.aborted) return;
       const rawReply = reply;
       if (isPDF) {
         const exam = parseMarkdownJson(reply);
@@ -353,15 +407,21 @@ function Home() {
 
       const completed = [
         ...content,
-        { id: botMessageId, role: "quagbot", text: reply, remoteText: rawReply, source: "ai" },
+        {
+          id: crypto.randomUUID(), role: "quagbot", text: reply, remoteText: rawReply, source: "ai",
+          ...(citations && { citations }),
+          ...(sources && { sources }),
+          ...(Number.isInteger(matchPercent) && { matchPercent }),
+        },
       ];
       setMessages(completed);
-      saveConversation(id, completed, backendId);
+      saveConversation(id, completed);
+      setMessageSyncError(null);
     } catch (error) {
       if (!controller.signal.aborted) {
-        // Drop any partially streamed answer; the question is retried or replaced below.
-        setMessages(content);
-        if (![400, 401, 404].includes(error.status)) {
+        interrupted = receivedText;
+        reveal.stop(interrupted);
+        if (error.code !== "DAILY_MESSAGE_LIMIT" && !documentId && !receivedText && ![400, 401, 404].includes(error.status)) {
           const seconds = Math.min(86400, Math.max(30, error.retryAfter || 30));
           cooldownUntil.current = Date.now() + seconds * 1000;
           setCooldownSeconds(seconds);
@@ -379,22 +439,25 @@ function Home() {
           return;
         }
         setFailedQuestion(text);
-        setConversationUnavailable(error.status === 404);
         setRequestError(
-          error.message ||
+          receivedText ? "The answer was interrupted. Try again to get a complete reply." : error.message ||
             "The AI service could not respond. Please try again.",
         );
       }
     } finally {
+      reveal.stop();
       if (pendingReply.current === controller) {
         pendingReply.current = null;
         setIsLoading(false);
+        if (!interrupted) setStreamingText("");
+        setStreamProgress(null);
       }
     }
   }
 
   function startNewChat() {
-    setConversationUnavailable(false);
+    setShowActivityDraft(false);
+    setInitialDocument(null);
     messageRequest.current?.abort();
     activeChatRef.current = null;
     setIsRestoring(false);
@@ -405,6 +468,8 @@ function Home() {
       pendingReply.current = null;
     }
     setIsLoading(false);
+    setStreamingText("");
+    setStreamProgress(null);
     setFailedQuestion(null);
     setRequestError(null);
     setMessages([INITIAL_MESSAGE]);
@@ -414,16 +479,20 @@ function Home() {
   }
 
   async function loadChat(chat) {
+    if (deleteRequest.current?.id === chat.id) return;
+    setShowActivityDraft(false);
+    setInitialDocument(null);
     pendingReply.current?.abort();
     pendingReply.current = null;
     messageRequest.current?.abort();
     activeChatRef.current = chat.id;
     setIsLoading(false);
+    setStreamingText("");
+    setStreamProgress(null);
     setIsRestoring(false);
     setRemotePending(false);
     setMessageSyncError(null);
     setRequestError(null);
-    setConversationUnavailable(false);
     const cached = chatsRef.current.find((item) => item.id === chat.id) ?? chat;
     const last = cached.content.at(-1);
     setFailedQuestion(last?.role === 'user' ? last.text : null);
@@ -436,45 +505,90 @@ function Home() {
     const controller = new AbortController();
     messageRequest.current = controller;
     setIsRestoring(true);
-    try {
-      const records = await listMessages(cached.backendConversationId, { signal: controller.signal });
-      if (controller.signal.aborted || identityRef.current !== identity || activeChatRef.current !== chat.id) return;
-      const latest = chatsRef.current.find((item) => item.id === chat.id);
-      if (!latest) return;
-      const restored = restoreMessages(records, latest.content);
-      updateChats((previous) => previous.map((item) => item.id === chat.id ? { ...item, content: restored.messages } : item));
-      setMessages(restored.messages);
-      setRemotePending(restored.pending);
-      const tail = restored.messages.at(-1);
-      setFailedQuestion(!restored.pending && tail?.role === 'user' ? tail.text : null);
-    } catch (error) {
-      if (!controller.signal.aborted && identityRef.current === identity && activeChatRef.current === chat.id) {
-        setMessageSyncError(error.status === 404
-          ? 'This conversation is unavailable on the server. Cached messages are kept.'
-          : 'Could not sync messages. Showing the browser cache.');
-        setConversationUnavailable(error.status === 404);
+    let timer;
+    let pendingDeadline;
+    const isCurrent = () => !controller.signal.aborted &&
+      identityRef.current === identity && activeChatRef.current === chat.id;
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+
+    async function syncMessages() {
+      try {
+        const records = await listMessages(cached.backendConversationId, { signal: controller.signal });
+        if (!isCurrent()) return;
+        const latest = chatsRef.current.find((item) => item.id === chat.id);
+        if (!latest) return;
+        const restored = restoreMessages(records, latest.content);
+        if (restored.pending) pendingDeadline ??= Date.now() + 5 * 60 * 1000;
+        const pending = restored.pending && Date.now() < pendingDeadline;
+        updateChats((previous) => previous.map((item) => item.id === chat.id ? { ...item, content: restored.messages } : item));
+        setMessages(restored.messages);
+        setMessageSyncError(null);
+        setRemotePending(pending);
+        const tail = restored.messages.at(-1);
+        setFailedQuestion(!pending && tail?.role === 'user' ? tail.text : null);
+        if (pending) timer = setTimeout(syncMessages, 3000);
+      } catch (error) {
+        if (!isCurrent()) return;
+        const retry = Date.now() < pendingDeadline && ![400, 401, 403, 404].includes(error.status);
+        if (retry) {
+          timer = setTimeout(syncMessages, Math.min(pendingDeadline - Date.now(), Math.max(5000, (error.retryAfter ?? 0) * 1000)));
+        } else {
+          setRemotePending(false);
+          const tail = chatsRef.current.find((item) => item.id === chat.id)?.content.at(-1);
+          setFailedQuestion(tail?.role === 'user' ? tail.text : null);
+          setMessageSyncError(error.status === 404
+            ? 'Showing saved messages. Send a follow-up to reconnect this chat.'
+            : 'Could not sync messages. Showing the browser cache.');
+        }
+      } finally {
+        if (isCurrent()) setIsRestoring(false);
       }
-    } finally {
-      if (!controller.signal.aborted && identityRef.current === identity && activeChatRef.current === chat.id) setIsRestoring(false);
     }
+    await syncMessages();
   }
 
-  function deleteChat(id) {
-    const chat = chats.find((item) => item.id === id);
+  async function deleteChat(id) {
+    if (deleteRequest.current) return;
+    const chat = chatsRef.current.find((item) => item.id === id);
     if (!chat) return;
-    if (
-      !window.confirm(
-        "Delete this conversation from this browser? This cannot be undone. Any copy stored by the AI service will remain there.",
-      )
-    )
-      return;
-    if (chat.backendConversationId) {
-      hiddenIds.current.add(chat.backendConversationId);
-      try { localStorage.setItem(`${storageKey}:hidden`, JSON.stringify([...hiddenIds.current])); }
-      catch { setStorageError('This chat is hidden for this visit, but could reappear after reload.'); }
+    const backendId = chat.backendConversationId;
+    const prompt = backendId
+      ? "Permanently delete this chat?"
+      : "Permanently delete this saved chat from this browser?";
+    if (!window.confirm(prompt)) return;
+
+    setDeleteError(null);
+    const controller = new AbortController();
+    const operation = { id, controller };
+    deleteRequest.current = operation;
+    setDeletingId(id);
+    if (id === activeChatRef.current && pendingReply.current) {
+      pendingReply.current.abort();
+      pendingReply.current = null;
+      setIsLoading(false);
+      setStreamingText("");
+      setStreamProgress(null);
     }
-    if (id === activeChat) startNewChat();
-    updateChats((previous) => browserHistory.remove(previous, id));
+
+    try {
+      if (backendId) {
+        await deleteConversation(backendId, { signal: controller.signal });
+        if (controller.signal.aborted || deleteRequest.current !== operation) return;
+        // Keep a catalog response already in flight from restoring the deleted chat.
+        hiddenIds.current.add(backendId);
+      }
+      if (id === activeChatRef.current) startNewChat();
+      updateChats((previous) => browserHistory.remove(previous, id));
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setDeleteError(error.message || "Could not delete the chat. Please try again.");
+      }
+    } finally {
+      if (deleteRequest.current === operation) {
+        deleteRequest.current = null;
+        setDeletingId(null);
+      }
+    }
   }
 
   function renameChat(id, title) {
@@ -483,20 +597,13 @@ function Home() {
     updateChats((previous) => browserHistory.rename(previous, id, trimmed));
   }
 
-  const selectedChat = chats.find((chat) => chat.id === activeChat);
-  const archived = Boolean(
-    selectedChat && !Object.hasOwn(selectedChat, "backendConversationId"),
-  );
-
-  const emptyHistory = Boolean(
-    selectedChat && !selectedChat.backendConversationId && selectedChat.content.length === 0,
-  );
-
   const history = (
     <ChatHistory
       chats={chats}
       loading={!storageKey || historyLoading}
       syncError={historyError}
+      deletingId={deletingId}
+      deleteError={deleteError}
       onSelectChat={loadChat}
       activeChat={activeChat}
       onNewChat={startNewChat}
@@ -507,7 +614,7 @@ function Home() {
 
   return (
     <PageWrapper>
-      <Sidebar title="" side="left">
+      <Sidebar title="" side="left" className="bg-history-bg">
         {history}
       </Sidebar>
 
@@ -518,16 +625,21 @@ function Home() {
         key={chatVersion}
         onNewChat={startNewChat}
         onOpenHistory={() => setHistoryOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        practiceExamAction={<GeneratePracticeExam onSend={sendTextToBot} messages={messages}
+          disabled={!storageKey || isLoading || isRestoring || remotePending || maintenance || cooldownSeconds > 0 ||
+            !messages.some((message) => message.role === 'user' && message.text !== MAKE_EXAM_MSG)} />}
         storageError={storageError}
         syncLoading={isRestoring}
         syncPending={remotePending}
         syncError={messageSyncError}
         ready={Boolean(storageKey)}
-        archived={archived}
-        emptyHistory={emptyHistory}
         maintenance={maintenance}
         cooldownSeconds={cooldownSeconds}
-        sendDisabled={emptyHistory || conversationUnavailable || isRestoring || remotePending}
+        sendDisabled={isRestoring || remotePending || Boolean(deletingId && deletingId === activeChat)}
+        initialDocument={initialDocument}
+        activity={showActivityDraft ? activity : undefined}
+        activityNotice={activityNotice}
         messages={messages}
         title={
           chats.find((chat) => chat.id === activeChat)?.title ?? "New chat"
@@ -536,18 +648,15 @@ function Home() {
           chats.find((chat) => chat.id === activeChat)?.updatedAt ?? ""
         }
         isLoading={isLoading}
+        streamingText={streamingText}
+        streamProgress={streamProgress}
         error={
-          !archived && failedQuestion
+          failedQuestion
             ? (requestError ??
               "This question has no reply yet. Try again to request an AI response.")
             : null
         }
-        retryLabel={conversationUnavailable ? "Start new chat" : "Try again"}
-        onRetry={() =>
-          conversationUnavailable
-            ? startNewChat()
-            : sendTextToBot(failedQuestion, true)
-        }
+        onRetry={() => sendTextToBot(failedQuestion, true)}
         onSend={sendTextToBot}
         responseStyle={{
           fontSize: textSize,
@@ -556,19 +665,19 @@ function Home() {
         }}
       />
 
-      <Sidebar side="right">
-        <ChatSettings
-          textSize={textSize}
-          setTextSize={setTextSize}
-          font={font}
-          setFont={setFont}
-          fontColor={fontColor}
-          setFontColor={setFontColor}
-          explanationLevel={explanationLevel}
-          setExplanationLevel={setExplanationLevel}
-        />
-        <GeneratePracticeExam onSend={sendTextToBot} messages={messages} />
-      </Sidebar>
+      <RateWarningPopup />
+      <ChatSettings
+        textSize={textSize}
+        setTextSize={setTextSize}
+        font={font}
+        setFont={setFont}
+        fontColor={fontColor}
+        setFontColor={setFontColor}
+        explanationLevel={explanationLevel}
+        setExplanationLevel={setExplanationLevel}
+        isOpen={settingsOpen}
+        setIsOpen={setSettingsOpen}
+      />
     </PageWrapper>
   );
 }
