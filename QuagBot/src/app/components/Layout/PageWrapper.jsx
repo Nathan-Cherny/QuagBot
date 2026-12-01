@@ -5,7 +5,7 @@ import Navbar from "./Navbar"
 // half-width column. Without it the body is a bare flex row, which the chat page
 // fills with sidebars and the chat window.
 function PageWrapper({ basic = false, className = "", children }) {
-    const layout = basic ? "m-auto w-1/2 flex-col justify-center p-space-5" : "";
+    const layout = basic ? "m-auto w-full max-w-2xl flex-col justify-center p-space-5" : "";
 
     return (
         <>

@@ -3,16 +3,18 @@
 
 @theme {
   --color-bg: #f9f9f9;
-  --color-surface: #faffff;
+  --color-history-bg: #EFEFF5;
+  --color-selected-chat-bg: #dbeafe;
+  --color-surface: #ffffff;
   --color-border: #e4e4e7;
   --color-important-border: #003755;
-  --color-text: #000;
-  --color-text-muted: #3b3f36;
+  --color-text: #20252b;
+  --color-text-muted: #626b77;
   --color-accent: #2f6feb;
   --color-accent-contrast: #ffffff;
   --color-user-bubble: #2f6feb;
-  --color-main-chat-bg: rgb(245, 245, 245);
-  --color-quagbot-bubble: #e2e2e2;
+  --color-main-chat-bg: #fafbfc;
+  --color-quagbot-bubble: #edf1f6;
   --color-navbar-bg: rgb(230, 235, 245);
   --color-footer-bg: rgb(230, 235, 245);
   --color-danger: #c0362c;
@@ -31,28 +33,13 @@
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
     sans-serif;
-
-  --animate-typing-bounce: typing-bounce 1s infinite ease-in-out;
-
-  @keyframes typing-bounce {
-    0%,
-    60%,
-    100% {
-      transform: translateY(0);
-      opacity: 0.5;
-    }
-    30% {
-      transform: translateY(-3px);
-      opacity: 1;
-    }
-  }
 }
 
 @layer base {
   :root {
     font: 18px/145% var(--font-sans);
     letter-spacing: 0.18px;
-    color-scheme: light dark;
+    color-scheme: light;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -62,4 +49,27 @@
       font-size: 16px;
     }
   }
+}
+
+@layer base {
+  button, summary, a, input, select, textarea {
+    &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+  }
+  button:disabled { cursor: not-allowed; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+  body:has([data-chat-window]) { height: var(--chat-viewport-height, 100dvh); min-height: 0; overflow: hidden; }
+}
+
+.streaming-reply > :is(p, h1, h2, h3, h4, h5, h6):last-child::after {
+  content: "";
+  display: inline-block;
+  width: .42em;
+  height: .42em;
+  margin-inline-start: .25em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: .08em;
+  opacity: .55;
 }

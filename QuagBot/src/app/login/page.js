@@ -19,6 +19,7 @@ import {
   rowLabel,
 } from "../components/ui/styles";
 import { createClient } from "@/lib/supabase/client";
+import { setTeacherMode } from "@/lib/teacherMode";
 
 function LogIn() {
   const [email, setEmail] = useState("");
@@ -34,20 +35,24 @@ function LogIn() {
     setSubmitting(true);
 
     const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
     if (error) {
       setSubmitting(false);
       setError(error.message);
       return;
     }
+    const { data: profile } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+    const isTeacher = profile?.role === 'teacher' || data.user?.user_metadata?.account_type === "teacher";
+    // Teacher mode is set before the MFA step so /mfa can send teachers to their dashboard afterwards.
+    setTeacherMode(isTeacher);
 
     // Users with MFA turned on go to the code prompt first. (The server enforces
     // this too; this just skips an extra redirect.)
     const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     setSubmitting(false);
     const needsCode = aal?.nextLevel === "aal2" && aal?.currentLevel !== "aal2";
-    router.push(needsCode ? "/mfa" : "/");
+    router.push(needsCode ? "/mfa" : isTeacher ? "/teacherdash" : "/");
     router.refresh(); // re-run server code so it sees the new session cookie
   }
 

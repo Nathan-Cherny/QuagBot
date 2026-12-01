@@ -16,6 +16,7 @@ import {
   rowLabel,
 } from "../components/ui/styles";
 import { createClient } from "@/lib/supabase/client";
+import { isTeacherMode } from "@/lib/teacherMode";
 
 // Second login step for users with two-factor authentication turned on.
 // proxy.js sends them here after their password until they enter a valid code.
@@ -55,7 +56,7 @@ function MfaChallenge() {
       setCode("");
       return;
     }
-    router.push("/");
+    router.push(isTeacherMode() ? "/teacherdash" : "/");
     router.refresh(); // the session is now AAL2; let the server see it
   }
 

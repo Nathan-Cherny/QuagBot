@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { needsMfa } from '@/lib/supabase/mfa';
 import { AIError } from './ai-backend.mjs';
 
-export function authenticatedRoute(handler) {
+export function authenticatedRoute(handler, { parseBody = true } = {}) {
   return async (request, context) => {
     try {
       const supabase = await createClient();
@@ -15,12 +15,12 @@ export function authenticatedRoute(handler) {
         return NextResponse.json({ error: 'Enter your two-factor code to continue.', mfaRequired: true }, { status: 401 });
       }
       let body = {};
-      if (request.method !== 'GET') {
+      if (parseBody && request.method !== 'GET') {
         try { body = await request.json(); }
         catch { throw new AIError('Send a valid JSON request.', 400); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AIError('Send a valid request object.', 400);
       }
-      return await handler(request, body, userId, context);
+      return await handler(request, body, userId, context, supabase);
     } catch (error) {
       if (!(error instanceof AIError)) console.error('AI request failed:', error.name);
       return NextResponse.json(

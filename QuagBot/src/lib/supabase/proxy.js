@@ -3,9 +3,12 @@ import { NextResponse } from "next/server";
 import { needsMfa } from "./mfa";
 
 // Pages anyone can see without logging in.
-const PUBLIC_PATHS = ["/login", "/signup", "/about"];
+const PUBLIC_PATHS = ["/login", "/signup", "/about"]; // "/teacherdash"
 
 export async function updateSession(request) {
+  // The snapshot is decoded entirely in the browser; no account or AI service is needed.
+  if (request.nextUrl.pathname === '/share') return NextResponse.next({ request });
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

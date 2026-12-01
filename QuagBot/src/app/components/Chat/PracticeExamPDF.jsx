@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { ClipboardList } from 'lucide-react';
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
+import { chatToolbarButton, chatToolbarLabel } from '../ui/styles';
 import { PILL_BUTTON, FIELD, SELECT, INPUT } from './ChatSettings';
 import PDFMarkdown from './PDFMarkdown';
 
@@ -15,12 +17,15 @@ const EXAM_FORMAT_EXAMPLE = JSON.stringify(
   2,
 )
 
+export const COULD_NOT_GEN = "Could not generate practice exam - need more content in conversation"
+
 const EXAM_FORMAT_INSTRUCTIONS = [
   "Respond with ONLY a single JSON object inside one ```json code block. Do not write anything before or after the code block.",
   'The object must have exactly three keys and no others: "title" (string, the exam title), "text" (string, the entire exam written in Markdown: every question numbered in order with its answer choices, followed by an "Answer Key" section at the end), and "isValid" (boolean, true).',
   'Put the whole exam, including the answer key, inside the single "text" string. Do not add separate keys such as "quiz_title", "questions", or "answer_key".',
   `Use exactly this shape:\n\`\`\`json\n${EXAM_FORMAT_EXAMPLE}\n\`\`\``,
-  'If you do not have sufficient information to write an exam, respond in the same format with {"title": "", "text": "", "isValid": false}.',
+  `If you do not have sufficient information to write an exam, respond in the same format with {"title": "${COULD_NOT_GEN}", "text": "", "isValid": false}.`,
+  "Exam topics: "
 ].join("\n")
 
 // Create styles similar to React Native StyleSheet
@@ -72,7 +77,7 @@ export function parseMarkdownJson(markdownString) {
   }
 }
 
-export function GeneratePracticeExam({ onSend, messages }) {
+export function GeneratePracticeExam({ onSend, messages, disabled }) {
   const [isOpen, setIsOpen] = useState(false)
 
   const [difficulty, setDifficulty] = useState(2)
@@ -80,7 +85,7 @@ export function GeneratePracticeExam({ onSend, messages }) {
   const [questionTypes, setQuestionTypes] = useState(["multiple choice"])
 
   return (
-    <div className='w-full'>
+    <div className='shrink-0'>
       {
         isOpen && (
           <div className="fixed inset-0 z-100 flex items-center justify-center bg-black/30">
@@ -126,8 +131,11 @@ export function GeneratePracticeExam({ onSend, messages }) {
           </div>
         )
       }
-      <button type="button" className={PILL_BUTTON} onClick={() => { setIsOpen(true) }}>
-        <h1 className='flex flex-row items-center gap-1'>Create Practice Exam</h1>
+      <button type="button" disabled={disabled} title="Create practice exam" aria-label="Create practice exam"
+        className={chatToolbarButton}
+        onClick={() => setIsOpen(true)}>
+        <ClipboardList size={17} aria-hidden="true" />
+        <span className={chatToolbarLabel}>Practice exam</span>
       </button>
     </div >
   )
