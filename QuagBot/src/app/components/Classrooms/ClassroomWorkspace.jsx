@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
 import { createClassroom, joinClassroom, listClassrooms, listClassroomRoster } from '@/lib/classrooms';
+import StudentChats from './StudentChats';
 
 const CARD = 'rounded-card border border-border bg-surface p-space-4';
 const INPUT = `${authInput} w-full`;
@@ -11,6 +12,7 @@ const INPUT = `${authInput} w-full`;
 function ClassroomRoster({ classroomId }) {
   const [roster, setRoster] = useState(null);
   const [error, setError] = useState('');
+  const [student, setStudent] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -21,17 +23,30 @@ function ClassroomRoster({ classroomId }) {
   }, [classroomId]);
 
   return (
-    <section className={CARD}>
-      <h3 className="font-semibold">Roster{roster && <span className="text-sm text-text-muted"> ({roster.length})</span>}</h3>
-      {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
-      {!roster && !error && <p role="status" className="mt-2 text-sm">Loading roster…</p>}
-      {roster?.length === 0 && <p className="mt-2 text-sm text-text-muted">Share the join code with students to build your roster.</p>}
-      {roster?.length > 0 && (
-        <ul className="mt-2 list-inside list-disc text-sm">
-          {roster.map((student) => <li key={student.student_id}>{student.display_name}</li>)}
-        </ul>
-      )}
-    </section>
+    <>
+      <section className={CARD}>
+        <h3 className="font-semibold">Roster{roster && <span className="text-sm text-text-muted"> ({roster.length})</span>}</h3>
+        {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
+        {!roster && !error && <p role="status" className="mt-2 text-sm">Loading roster…</p>}
+        {roster?.length === 0 && <p className="mt-2 text-sm text-text-muted">Share the join code with students to build your roster.</p>}
+        {roster?.length > 0 && (
+          <>
+            <p className="mt-1 text-xs text-text-muted">Click a student to see their chats and practice exams.</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {roster.map((s) => (
+                <li key={s.student_id}>
+                  <button type="button" aria-pressed={student?.student_id === s.student_id} onClick={() => setStudent(s)}
+                    className="w-full rounded-card border border-border px-3 py-1 text-left hover:bg-navbar-bg aria-pressed:border-accent">
+                    {s.display_name ?? 'Unnamed student'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+      {student && <StudentChats key={student.student_id} student={student} onClose={() => setStudent(null)} />}
+    </>
   );
 }
 
