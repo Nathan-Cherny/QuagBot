@@ -37,7 +37,7 @@ answers from appearing in another chat.
 After sign-in, the page loads the per-account browser cache immediately and merges
 `GET /conversations` into it. Opening an AI-backed chat fetches
 `GET /conversations/{id}/messages` while cached messages remain visible. Only
-education conversations are listed. The catalog syncs automatically after sign-in; messages refresh when a conversation
+education conversations are listed. The catalog syncs automatically after sign-in and when the window regains focus; messages refresh when a conversation
 is opened. There are no manual sync or refresh controls.
 
 Sync preserves local chat IDs, renamed titles, unsent questions, fallback answers,
@@ -57,7 +57,9 @@ questions are disabled while the selected chat's messages are being restored.
 
 Renames are saved in the browser. Deleting a server-backed conversation
 permanently removes the conversation, messages, and account-based sharing on
-AI Infra. Conversations saved only in the browser are deleted locally. Public
+AI Infra. On another browser, the next sync removes a cached chat when it is
+missing from the catalog and its message endpoint returns 404. Conversations
+saved only in the browser are deleted locally. Public
 snapshot links contain their own copy, so deleting a conversation leaves those
 links accessible. Local fallback answers, unsent questions, and
 practice-only chats are not uploaded by history synchronization; only messages

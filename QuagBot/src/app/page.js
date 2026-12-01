@@ -19,7 +19,7 @@ import {
 } from "./components/Chat/PracticeExamPDF";
 import { createClient } from "../lib/supabase/client";
 import { browserHistory } from "../lib/browserHistory.mjs";
-import { mergeConversationCatalog, restoreMessages } from "../lib/historySync.mjs";
+import { findMissingConversations, mergeConversationCatalog, restoreMessages } from "../lib/historySync.mjs";
 import { DEFAULT_PREFERENCES, parsePreferences } from "../lib/chatPreferences";
 
 import { prepareMessage } from "./components/Chat/chatPreferences";
@@ -65,10 +65,36 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
   const [messageSyncError, setMessageSyncError] = useState(null);
   const [remotePending, setRemotePending] = useState(false);
 
+  const [failedQuestion, setFailedQuestion] = useState(null);
+  const [requestError, setRequestError] = useState(null);
+
   const updateChats = useCallback((update) => {
     const next = typeof update === 'function' ? update(chatsRef.current) : update;
     chatsRef.current = next;
     setChats(next);
+  }, []);
+
+  const startNewChat = useCallback(() => {
+    setShowActivityDraft(false);
+    setInitialDocument(null);
+    messageRequest.current?.abort();
+    activeChatRef.current = null;
+    setIsRestoring(false);
+    setMessageSyncError(null);
+    setRemotePending(false);
+    if (pendingReply.current) {
+      pendingReply.current.abort();
+      pendingReply.current = null;
+    }
+    setIsLoading(false);
+    setStreamingText("");
+    setStreamProgress(null);
+    setFailedQuestion(null);
+    setRequestError(null);
+    setMessages([INITIAL_MESSAGE]);
+    setActiveChat(null);
+    setHistoryOpen(false);
+    setChatVersion((version) => version + 1);
   }, []);
 
   const refreshHistory = useCallback(async () => {
@@ -80,9 +106,17 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
+      const cached = chatsRef.current;
       const remote = await listConversations({ signal: controller.signal });
       if (controller.signal.aborted || identityRef.current !== identity) return;
       updateChats((local) => mergeConversationCatalog(local, remote, hiddenIds.current));
+      const missing = await findMissingConversations(cached, remote, listMessages, controller.signal);
+      if (controller.signal.aborted || identityRef.current !== identity || !missing.size) return;
+
+      for (const id of missing) hiddenIds.current.add(id);
+      const active = chatsRef.current.find(({ id }) => id === activeChatRef.current);
+      if (missing.has(active?.backendConversationId)) startNewChat();
+      updateChats((local) => mergeConversationCatalog(local, [], hiddenIds.current));
     } catch {
       if (!controller.signal.aborted && identityRef.current === identity) {
         setHistoryError('Could not sync history. Your cached chats are still available.');
@@ -90,7 +124,12 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     } finally {
       if (!controller.signal.aborted && identityRef.current === identity) setHistoryLoading(false);
     }
-  }, [updateChats]);
+  }, [startNewChat, updateChats]);
+
+  useEffect(() => {
+    window.addEventListener("focus", refreshHistory);
+    return () => window.removeEventListener("focus", refreshHistory);
+  }, [refreshHistory]);
 
   const [maintenance, setMaintenance] = useState(false);
   const cooldownUntil = useRef(0);
@@ -130,9 +169,6 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     }, 1000);
     return () => clearInterval(timer);
   }, [cooldownSeconds]);
-  const [failedQuestion, setFailedQuestion] = useState(null);
-  const [requestError, setRequestError] = useState(null);
-
   useEffect(() => {
     let disposed = false;
     let restoredIdentity;
@@ -453,29 +489,6 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
         setStreamProgress(null);
       }
     }
-  }
-
-  function startNewChat() {
-    setShowActivityDraft(false);
-    setInitialDocument(null);
-    messageRequest.current?.abort();
-    activeChatRef.current = null;
-    setIsRestoring(false);
-    setMessageSyncError(null);
-    setRemotePending(false);
-    if (pendingReply.current) {
-      pendingReply.current.abort();
-      pendingReply.current = null;
-    }
-    setIsLoading(false);
-    setStreamingText("");
-    setStreamProgress(null);
-    setFailedQuestion(null);
-    setRequestError(null);
-    setMessages([INITIAL_MESSAGE]);
-    setActiveChat(null);
-    setHistoryOpen(false);
-    setChatVersion((version) => version + 1);
   }
 
   async function loadChat(chat) {

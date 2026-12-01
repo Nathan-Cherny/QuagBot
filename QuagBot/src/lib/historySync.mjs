@@ -1,5 +1,23 @@
+export async function findMissingConversations(local, remote, loadMessages, signal) {
+  const listed = new Set(remote.map(({ id }) => id));
+  const candidates = new Set(local.map(({ backendConversationId }) => backendConversationId));
+  const missing = new Set();
+
+  for (const id of candidates) {
+    if (signal?.aborted) break;
+    if (!id || listed.has(id)) continue;
+    try {
+      await loadMessages(id, { signal });
+    } catch (error) {
+      if (!signal?.aborted && error.status === 404) missing.add(id);
+    }
+  }
+  return missing;
+}
+
 // Merge metadata without replacing local IDs, unsent questions, or browser-only preferences.
 export function mergeConversationCatalog(local, remote, hiddenIds = new Set()) {
+  local = local.filter((chat) => !hiddenIds.has(chat.backendConversationId));
   const byBackendId = new Map(local.filter((chat) => chat.backendConversationId).map((chat) => [chat.backendConversationId, chat]));
   const merged = new Map(local.map((chat) => [chat.id, chat]));
   for (const record of remote) {
