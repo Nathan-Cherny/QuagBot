@@ -46,7 +46,7 @@ function ClassroomRoster({ classroomId }) {
           </>
         )}
       </section>
-      {student && <StudentChats key={student.student_id} student={student} onClose={() => setStudent(null)} />}
+      {student && <StudentChats key={student.student_id} student={student} classId={classroomId} onClose={() => setStudent(null)} />}
     </>
   );
 }

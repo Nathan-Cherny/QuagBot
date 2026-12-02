@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { authenticatedRoute } from '@/lib/ai-route';
-import { AIError, listAIConversations, listAIMessages } from '@/lib/ai-backend.mjs';
+import { AIError, listAIMessages } from '@/lib/ai-backend.mjs';
+import { listClassConversations } from '@/lib/class-chat.mjs';
 import { buildClassroomAnalytics, collectStudentActivity, mapLimit } from '@/lib/classroomAnalytics.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,7 +34,7 @@ export const GET = authenticatedRoute(async (request, _body, teacherId, context,
     try {
       const activity = await collectStudentActivity({
         now,
-        listConversations: () => listAIConversations({ userId: id, signal }),
+        listConversations: () => listClassConversations(supabase, { classId: classroomId, studentId: id, signal }),
         listMessages: (conversationId) => listAIMessages({ userId: id, conversationId, signal }),
       });
       return { id, name, activity };
