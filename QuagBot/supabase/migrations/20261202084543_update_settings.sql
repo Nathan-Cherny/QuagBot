@@ -1,4 +1,5 @@
 create or replace function public.update_global_quota_settings(
+  p_classroom_id uuid,
   p_daily_limit integer,
   p_dates_till_reset integer,
   p_automaticreset boolean,
@@ -12,27 +13,37 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- Verify the caller is a teacher AND owns this specific classroom
   if not exists (
     select 1
-    from public.profiles
-    where id = auth.uid()
-      and role = 'teacher'
+    from public.classrooms c
+    join public.profiles p on p.id = auth.uid()
+    where c.id = p_classroom_id
+      and c.owner_id = auth.uid()
+      and p.role = 'teacher'
   ) then
-    raise exception 'Only teachers can update global quota settings';
+    raise exception 'Unable to edit this classroom';
   end if;
 
+  -- Update ONLY students enrolled in this specific classroom
   update public.profiles
   set
-    daily_limit = p_daily_limit,
-    remaining_messages = p_daily_limit,
+    daily_limit = greatest(0, p_daily_limit),
+    remaining_messages = greatest(0, p_daily_limit),
     dates_till_reset = p_dates_till_reset,
     automaticreset = p_automaticreset,
     warning_threshold = p_warning_threshold,
     warningreset = p_warningreset,
     deadlock_flag = p_deadlock_flag,
-  where id is not null;
+    warning_flag = false
+  where role = 'student'
+    and id in (
+      select user_id
+      from public.classroom_members
+      where class_id = p_classroom_id
+    );
 end;
 $$;
 
-revoke all on function public.update_global_quota_settings(integer, integer, boolean, integer, integer, boolean, boolean) from public, anon;
-grant execute on function public.update_global_quota_settings(integer, integer, boolean, integer, integer, boolean, boolean) to authenticated;
+revoke all on function public.update_global_quota_settings(uuid, integer, integer, boolean, integer, integer, boolean) from public, anon;
+grant execute on function public.update_global_quota_settings(uuid, integer, integer, boolean, integer, integer, boolean) to authenticated;
