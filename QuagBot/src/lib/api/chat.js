@@ -12,7 +12,7 @@ async function request(path, { signal, body, method = 'GET', onUpdate } = {}) {
     signal,
   });
   const warning = response.headers.get('X-QuagBot-Message-Warning');
-  
+
   //Need to test
   if (warning === 'true' && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have reached the warning set by your teacher.' }));
@@ -113,8 +113,10 @@ export async function sendConversationMessage({ conversationId, classId, title, 
   return sendMessage(conversation.id, outgoingText, { signal, onUpdate, documentId });
 }
 
-export async function listConversations(options) {
-  const data = await request('/api/conversations', options);
+export async function listConversations(userId, options) {
+  console.log("test")
+  console.log({...options, userId})
+  const data = await request('/api/conversations', {...options, userId});
   if (!Array.isArray(data)) throw new Error('Conversation history could not be loaded.');
   return data;
 }

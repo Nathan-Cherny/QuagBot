@@ -9,7 +9,8 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
   return NextResponse.json(conversation, { status: 201 });
 });
 
-export const GET = authenticatedRoute(async (request, _body, userId, _context, supabase) => {
+export const GET = authenticatedRoute(async (request, _body, _userId, context, supabase) => {
+  const { userId } = await context.params;
   const conversations = await listAIConversations({ userId, signal: request.signal });
   return NextResponse.json(await addConversationClasses(supabase, userId, conversations), { headers: { 'Cache-Control': 'private, no-store' } });
 });

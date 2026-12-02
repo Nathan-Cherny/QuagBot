@@ -29,10 +29,10 @@ begin
     automaticreset = p_automaticreset,
     warning_threshold = p_warning_threshold,
     warningreset = p_warningreset,
-    deadlock_flag = p_deadlock_flag,
+    deadlock_flag = p_deadlock_flag
   where id is not null;
 end;
 $$;
 
-revoke all on function public.update_global_quota_settings(integer, integer, boolean, integer, integer, boolean, boolean) from public, anon;
-grant execute on function public.update_global_quota_settings(integer, integer, boolean, integer, integer, boolean, boolean) to authenticated;
+revoke all on function public.update_global_quota_settings(integer, integer, boolean, integer, integer, boolean) from public, anon;
+grant execute on function public.update_global_quota_settings(integer, integer, boolean, integer, integer, boolean) to authenticated;

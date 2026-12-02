@@ -38,6 +38,7 @@ function Profile() {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => {
       if (!data.user) return;
+      console.log(data.user.id)
       const role = data.user.user_metadata?.account_type;
       setUser({
         name: data.user.user_metadata?.display_name ?? "Student",

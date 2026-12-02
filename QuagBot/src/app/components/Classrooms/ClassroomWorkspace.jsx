@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
-import { createClassroom, joinClassroom, listClassrooms, listClassroomRoster, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
+import { createClassroom, joinClassroom, listClassrooms, listClassroomRoster } from '@/lib/classrooms';
+import { createClient } from '@/lib/supabase/client';
 import StudentChats from './StudentChats';
 import ClassroomAnalytics from './ClassroomAnalytics';
 import { saveQuotaSettings } from './teacherSettingSaver';
@@ -11,10 +12,8 @@ import { saveQuotaSettings } from './teacherSettingSaver';
 const CARD = 'rounded-card border border-border bg-surface p-space-4';
 const INPUT = `${authInput} w-full`;
 
-import { createClient } from '@/lib/supabase/client';
-
-function ClassroomRoster({ classroomId, onPublish }) {
-  const [sources, setSources] = useState(null);
+function ClassroomRoster({ classroomId }) {
+  const [roster, setRoster] = useState(null);
   const [error, setError] = useState('');
   const [student, setStudent] = useState(null);
 
@@ -218,14 +217,17 @@ function ClassroomSettings({teacher, userId, onClose }) {
     </section>
   );
 }
-export default function ClassroomWorkspace({ teacher = false, userId, initialClassroomId = null, targetActivityId = null }) {
+export default function ClassroomWorkspace({ teacher = false, userId, initialClassroomId = null }) {
   const [classrooms, setClassrooms] = useState(null);
   const [selected, setSelected] = useState(initialClassroomId);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Track which classroom the settings panel is open for, so it closes
+  // automatically when switching classrooms (no reset effect needed).
+  const [settingsFor, setSettingsFor] = useState(null);
   const classroom = classrooms?.find(({ id }) => id === selected) ?? classrooms?.[0];
+  const settingsOpen = Boolean(classroom) && settingsFor === classroom.id;
 
   useEffect(() => {
     let active = true;
@@ -234,11 +236,6 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
       .catch((error) => { if (active) setError(error.message); });
     return () => { active = false; };
   }, [teacher, userId]);
-
-  // Reset settings panel when switching classrooms
-  useEffect(() => {
-    setSettingsOpen(false);
-  }, [classroom?.id]);
 
   async function submitClass(event) {
     event.preventDefault();
@@ -293,9 +290,13 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
             )}
           </aside>
           {classroom && (
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-4">
+              <div>
+                <h2 className="break-words text-xl font-semibold">{classroom.name}</h2>
+                {teacher && <p className="mt-1 text-sm">Join code <code className="rounded bg-navbar-bg px-2 py-1 font-semibold">{classroom.join_code}</code></p>}
+              </div>
               {/* Action bar with Refresh and Settings buttons */}
-              <div className="mb-3 flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setRevision((value) => value + 1)}
@@ -308,7 +309,7 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                   aria-label="Classroom settings"
                   title="Classroom settings"
                   aria-expanded={settingsOpen}
-                  onClick={() => setSettingsOpen((prev) => !prev)}
+                  onClick={() => setSettingsFor(settingsOpen ? null : classroom.id)}
                   className={`inline-flex items-center justify-center rounded-card border p-1.5 hover:bg-navbar-bg ${
                     settingsOpen ? 'border-accent bg-navbar-bg' : 'border-border'
                   }`}
@@ -333,15 +334,15 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                 <ClassroomSettings
                   teacher={teacher}
                   userId={userId}
-                  onClose={() => setSettingsOpen(false)}
+                  onClose={() => setSettingsFor(null)}
                 />
               )}
-              {/* <ClassroomDetails
-                key={`${classroom.id}:${revision}`}
-                classroom={classroom}
-                teacher={teacher}
-                targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null}
-              /> */}
+              {teacher && (
+                <>
+                  <ClassroomAnalytics key={`analytics:${classroom.id}:${revision}`} classroomId={classroom.id} />
+                  <ClassroomRoster key={`${classroom.id}:${revision}`} classroomId={classroom.id} />
+                </>
+              )}
             </div>
           )}
           {classrooms?.length === 0 && <p className="text-sm text-text-muted">{teacher ? 'Create a classroom to get a join code.' : 'Enter a join code from your teacher.'}</p>}
