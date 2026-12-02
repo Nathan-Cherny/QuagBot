@@ -30,10 +30,11 @@ begin
 
   if not found then return; end if;
 
-  if reset_date is null or (today - reset_date >= numDays and autoreset is TRUE) then
-    if today - reset_date >= warningReset then
+  if reset_date is null or (today - reset_date >= warningReset) then
       warning := false;
     end if;
+
+  if reset_date is null or (today - reset_date >= numDays and autoreset is TRUE) then
     v_remaining := daily;
     reset_date := today;
   end if;
@@ -48,7 +49,7 @@ begin
   end if;
 
   update public.profiles
-  set remaining_messages = v_remaining - 1, last_message_at = today, last_reset_date = reset_date, warning_flag = warning
+  set remaining_messages = greatest(v_remaining - 1, 0), last_message_at = today, last_reset_date = reset_date, warning_flag = warning
   where id = account;
 
   return query select greatest(v_remaining - 1, 0), warning, deadlock;
