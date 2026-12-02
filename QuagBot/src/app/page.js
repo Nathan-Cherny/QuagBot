@@ -314,6 +314,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
   }
 
   async function sendTextToBot(text, isRetry = false, isPDF = false, documentId, linkedDocument) {
+    const startTime = new Date()
     if (
       !storageKey ||
       pendingReply.current ||
@@ -441,6 +442,8 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
         }
       }
 
+      const endTime = new Date()
+
       const completed = [
         ...content,
         {
@@ -448,6 +451,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
           ...(citations && { citations }),
           ...(sources && { sources }),
           ...(Number.isInteger(matchPercent) && { matchPercent }),
+          timeTaken: endTime-startTime
         },
       ];
       setMessages(completed);
