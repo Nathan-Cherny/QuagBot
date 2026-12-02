@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
-import { createClassroom, joinClassroom, listClassrooms, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
+import { createClassroom, joinClassroom, listClassrooms, listClassroomRoster, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
 import StudentChats from './StudentChats';
 import ClassroomAnalytics from './ClassroomAnalytics';
 import { saveQuotaSettings } from './teacherSettingSaver';
@@ -13,7 +13,7 @@ const INPUT = `${authInput} w-full`;
 
 import { createClient } from '@/lib/supabase/client';
 
-function PublishActivity({ classroomId, onPublish }) {
+function ClassroomRoster({ classroomId, onPublish }) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState('');
   const [student, setStudent] = useState(null);
@@ -336,12 +336,12 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                   onClose={() => setSettingsOpen(false)}
                 />
               )}
-              <ClassroomDetails
+              {/* <ClassroomDetails
                 key={`${classroom.id}:${revision}`}
                 classroom={classroom}
                 teacher={teacher}
                 targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null}
-              />
+              /> */}
             </div>
           )}
           {classrooms?.length === 0 && <p className="text-sm text-text-muted">{teacher ? 'Create a classroom to get a join code.' : 'Enter a join code from your teacher.'}</p>}
