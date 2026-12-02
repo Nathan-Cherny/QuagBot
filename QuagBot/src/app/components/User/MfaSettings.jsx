@@ -83,8 +83,11 @@ function MfaSettings() {
     event.preventDefault();
     setError("");
     setBusy(true);
+    // Optional chaining matters here: the React Compiler (enabled in next.config.mjs)
+    // memoizes this handler on `enrollment.id` and evaluates that during render,
+    // when there is no enrollment yet. A plain `enrollment.id` crashes the page.
     const { error } = await createClient().auth.mfa.challengeAndVerify({
-      factorId: enrollment.id,
+      factorId: enrollment?.id,
       code: code.trim(),
     });
     setBusy(false);
@@ -111,7 +114,7 @@ function MfaSettings() {
     }
     setError("");
     setBusy(true);
-    const { error } = await createClient().auth.mfa.unenroll({ factorId: factor.id });
+    const { error } = await createClient().auth.mfa.unenroll({ factorId: factor?.id });
     setBusy(false);
     if (error) {
       setError(error.message);
