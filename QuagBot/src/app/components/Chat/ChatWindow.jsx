@@ -109,7 +109,7 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 [overflow-anchor:none]" ref={scrollRef}>
           <div ref={contentRef} className={`mx-auto flex w-full max-w-3xl flex-col gap-6 pb-4 ${showStarters ? 'min-h-full' : ''}`}>
             {visibleMessages.map((message) => (
-              <ChatMessage key={message.id} role={message.role} text={message.text} linkedDocument={message.linkedDocument} citations={message.citations} sources={message.sources} matchPercent={message.matchPercent} responseStyle={responseStyle} />
+              <ChatMessage key={message.id} role={message.role} text={message.text} linkedDocument={message.linkedDocument} citations={message.citations} sources={message.sources} matchPercent={message.matchPercent} responseStyle={responseStyle} timeTaken={message.timeTaken} />
             ))}
 
             {showStarters && (
