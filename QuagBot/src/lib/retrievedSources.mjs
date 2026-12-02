@@ -24,8 +24,6 @@ export function normalizeRetrievedSources(payload) {
   }
   if (sources.length || payload.sources.length === 0) metadata.sources = sources;
 
-  console.log(metadata)
-
   return metadata;
 }
 
