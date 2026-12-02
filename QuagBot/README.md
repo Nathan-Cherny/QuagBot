@@ -67,6 +67,21 @@ already stored by AI Infra can be restored on another device. Cached history and
 appearance preferences remain in user-scoped localStorage. A damaged cache is
 not overwritten; conversations can still be loaded into memory from the backend.
 
+## Teacher dashboard summaries
+
+Teachers see an AI summary of each student chat, not the student's messages. Clicking a
+chat calls `POST /api/teacher/students/{studentId}/conversations/{conversationId}/summary`.
+The route checks `teacher_can_view`, reads the saved messages on the server, and builds one
+request from them (`src/lib/conversationSummary.mjs`): student and bot turns are shortened and
+passed as quoted JSON, and the bot is told to summarize without quoting. Only the summary is
+returned to the browser; no teacher route returns raw student messages.
+
+The request runs in a temporary conversation owned by the **teacher**, which is deleted
+afterwards, so it never appears in the student's chat history or counts toward their limit.
+It does not use the teacher's daily `consume_chat_message` quota. Chats too long for one
+request are summarized from their most recent turns. The dashboard keeps summaries in memory
+per chat version, so reopening an unchanged chat makes no new AI request.
+
 ## Documents
 
 Upload a PDF from the chat composer or **Account → Documents**. The upload

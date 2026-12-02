@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import MarkdownMessage from '../Chat/MarkdownMessage';
-import { fetchStudentConversations, fetchStudentMessages } from '@/lib/api/teacherStudents';
-import { displayQuestion } from '@/lib/historySync.mjs';
+import { fetchConversationSummary, fetchStudentConversations } from '@/lib/api/teacherStudents';
 
 const CARD = 'rounded-card border border-border bg-surface p-space-4';
 
@@ -11,13 +10,17 @@ function formatDate(value) {
   return value ? new Date(value).toLocaleString() : '';
 }
 
-// Teacher view of one student's chats and practice exams.
+// Teacher view of one student's chats. Teachers see an AI summary of each chat,
+// never the student's individual messages.
 export default function StudentChats({ student, onClose }) {
   const [chats, setChats] = useState(null);
   const [error, setError] = useState('');
   const [openChat, setOpenChat] = useState(null);
-  const [messages, setMessages] = useState(null);
-  const [messageError, setMessageError] = useState('');
+  // Summaries are kept per chat version, so reopening a chat doesn't pay for another AI
+  // request, but a chat the student has since continued is summarized again.
+  const [summaries, setSummaries] = useState({});
+  const [summaryError, setSummaryError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -27,19 +30,29 @@ export default function StudentChats({ student, onClose }) {
     return () => { active = false; };
   }, [student.student_id]);
 
+  const chatId = openChat?.id;
+  const summaryKey = openChat ? `${openChat.id}:${openChat.updated_at ?? ''}` : null;
+  const result = summaryKey ? summaries[summaryKey] : undefined;
+  const needsSummary = summaryKey !== null && result === undefined;
+
   useEffect(() => {
-    if (!openChat) return;
-    let active = true;
-    fetchStudentMessages(student.student_id, openChat.id)
-      .then((items) => { if (active) setMessages(items); })
-      .catch((err) => { if (active) setMessageError(err.message); });
-    return () => { active = false; };
-  }, [student.student_id, openChat]);
+    if (!needsSummary) return;
+    // Aborting on chat switch also cancels the server-side AI request.
+    const controller = new AbortController();
+    fetchConversationSummary(student.student_id, chatId, { signal: controller.signal })
+      .then((data) => setSummaries((prev) => ({ ...prev, [summaryKey]: data })))
+      .catch((err) => { if (!controller.signal.aborted) setSummaryError(err.message); });
+    return () => controller.abort();
+  }, [needsSummary, summaryKey, chatId, student.student_id, attempt]);
 
   function open(chat) {
-    setMessages(null);
-    setMessageError('');
+    setSummaryError('');
     setOpenChat(chat);
+  }
+
+  function retry() {
+    setSummaryError('');
+    setAttempt((count) => count + 1);
   }
 
   const name = student.display_name ?? 'Student';
@@ -75,25 +88,32 @@ export default function StudentChats({ student, onClose }) {
 
         {openChat && (
           <div className="space-y-3 border-l border-border pl-3 w-7/12">
-            {/* <h4 className="font-semibold break-words">{openChat.title}</h4> */}
-            {messageError && <p role="alert" className="text-sm text-error">{messageError}</p>}
-            {!messages && !messageError && <p role="status" className="text-sm">Loading messages…</p>}
-            {messages?.length === 0 && <p className="text-sm text-text-muted">No messages in this chat.</p>}
+            <h4 className="font-semibold break-words">{openChat.title}</h4>
+            <p className="text-xs text-text-muted">
+              AI-generated summary. {name}&apos;s individual messages are private and not shown.
+            </p>
 
-            {/* {messages?.map((message) => (
-              <div key={message.id}
-                className={`rounded-card border border-border p-space-3 text-sm ${message.role === 'user' ? 'bg-navbar-bg' : ''}`}>
-                <p className="mb-1 text-xs font-semibold text-text-muted">
-                  {message.role === 'user' ? name : 'QuagBot'} · {formatDate(message.created_at)}
-                </p>
-                {message.role === 'user'
-                  ? <p className="whitespace-pre-wrap break-words">{displayQuestion(message.content)}</p>
-                  : <MarkdownMessage text={message.content} />}
+            {summaryError && (
+              <div role="alert" className="space-y-2 text-sm text-error">
+                <p>{summaryError}</p>
+                <button type="button" onClick={retry}
+                  className="rounded-card border border-border px-3 py-1 text-text hover:bg-navbar-bg">
+                  Try again
+                </button>
               </div>
-            ))} */}
-
-            <p>test</p>
-
+            )}
+            {needsSummary && !summaryError && <p role="status" className="text-sm">Summarizing chat…</p>}
+            {result && result.summary === null && <p className="text-sm text-text-muted">No messages in this chat.</p>}
+            {result?.summary && (
+              <div className="rounded-card border border-border p-space-3 text-sm">
+                <MarkdownMessage text={result.summary} />
+                {result.truncated && (
+                  <p className="mt-2 text-xs text-text-muted">
+                    This chat was too long to summarize in full; the summary covers its most recent part.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

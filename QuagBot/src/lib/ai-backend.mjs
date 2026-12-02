@@ -344,6 +344,19 @@ export async function deleteAIConversation({
   );
 }
 
+// Sends one request in a throwaway conversation and deletes the conversation afterwards.
+// Pass the user who is making the request (for teacher summaries, the teacher), never the
+// owner of the content being summarized, so the request and answer stay out of that user's history.
+export async function askAIOnce({ userId, title, message, signal }) {
+  const { id: conversationId } = await createAIConversation({ userId, title, signal });
+  try {
+    return await sendAIMessage({ userId, conversationId, message, signal });
+  } finally {
+    // Cleanup is best-effort and runs even when the request was cancelled.
+    await deleteAIConversation({ userId, conversationId }).catch(() => {});
+  }
+}
+
 export async function listAIDocuments({ userId, signal }) {
   const records = await callAI('/upload?domain=education', {
     userId, signal, method: 'GET',
