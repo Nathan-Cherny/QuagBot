@@ -12,20 +12,16 @@ export default function RetrievedSources({ sources, matchPercent }) {
         )}
       </div>
       <ul className="mt-1 divide-y divide-border">
-        {sources.map((source) => (
-          <li key={JSON.stringify([source.document_id, source.chunk_index])} className="py-1.5">
+        {sources.map((source, i) => (
+          <li key={JSON.stringify([source.document_id, source.citation_id])} className="py-1.5">
             <details>
               <summary className="cursor-pointer rounded text-text-muted hover:text-text">
+                <span className="mx-1">[{source.citation_id}]</span>
                 <span className="font-medium text-text">{source.filename}</span>
                 {source.page_number !== null && ` · PDF page ${source.page_number}`}
-                {source.source_start_line !== null && (
-                  source.source_start_line === source.source_end_line
-                    ? ` · Extracted line ${source.source_start_line}`
-                    : ` · Extracted lines ${source.source_start_line}–${source.source_end_line}`
-                )}
               </summary>
               <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-border pl-3 text-text-muted">
-                {source.excerpt}
+                {source.passage}
               </blockquote>
             </details>
           </li>
