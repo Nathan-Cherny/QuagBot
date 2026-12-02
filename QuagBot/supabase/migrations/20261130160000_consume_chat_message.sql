@@ -48,7 +48,7 @@ begin
   end if;
 
   update public.profiles
-  set remaining_messages = v_remaining - 1, last_message_at = today, last_reset_date = reset_date, warning_flag = warning
+  set remaining_messages = Ggreatest(v_remaining - 1, 0), last_message_at = today, last_reset_date = reset_date, warning_flag = warning
   where id = account;
 
   return query select greatest(v_remaining - 1, 0), warning, deadlock;
