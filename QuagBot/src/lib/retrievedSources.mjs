@@ -14,6 +14,7 @@ export function normalizeRetrievedSources(payload) {
         typeof source.passage !== 'string' || !source.passage.trim()) continue;
 
     sources.push({
+      authors: source.authors,
       document_id: source.document_id,
       filename: source.filename,
       passage: source.passage,
