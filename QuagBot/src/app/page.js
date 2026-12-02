@@ -110,7 +110,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     try {
       const cached = chatsRef.current;
       console
-      const remote = await listConversations(activityUserId, { signal: controller.signal });
+      const remote = await listConversations({ signal: controller.signal });
       if (controller.signal.aborted || identityRef.current !== identity) return;
       updateChats((local) => mergeConversationCatalog(local, remote, hiddenIds.current));
       const missing = await findMissingConversations(cached, remote, listMessages, controller.signal);
