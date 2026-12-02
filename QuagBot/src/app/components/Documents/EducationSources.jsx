@@ -18,8 +18,11 @@ export default function EducationSources() {
       }
     }
     void load();
+
     return () => controller.abort();
   }, []);
+
+  console.log(JSON.stringify(sources?.slice(0, 5)))
 
   return (
     <section className="mt-space-6" aria-labelledby="education-sources">
@@ -31,7 +34,8 @@ export default function EducationSources() {
         <ul className="space-y-2">
           {sources.map((source) => (
             <li key={source.id} className="rounded-card border border-border p-space-3">
-              <p className="font-medium break-words">{source.title}</p>
+              <p className="font-medium break-words">{source.filename.split(".")[0]}</p>
+              {source.title && <p className="text-sm text-text-muted break-words mb-3">{source.title}</p>}
               {!!source.authors.length && <p className="text-sm text-text-muted">{source.authors.join(', ')}</p>}
               {source.citation && <p className="text-sm text-text-muted break-words">{source.citation}</p>}
             </li>
