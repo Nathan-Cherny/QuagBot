@@ -40,7 +40,7 @@ function PracticeExamCard({ exam, responseStyle }) {
   );
 }
 
-function ChatMessage({ role, text = '', linkedDocument, citations, sources, matchPercent, responseStyle, streaming = false, progress }) {
+function ChatMessage({ role, text = '', linkedDocument, citations, sources, matchPercent, responseStyle, streaming = false, progress, timeTaken }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   if (role === 'user') {
     const { fontSize, fontFamily } = responseStyle;
@@ -100,7 +100,8 @@ function ChatMessage({ role, text = '', linkedDocument, citations, sources, matc
           </>
         )}
         {!streaming && (
-          <div className="mt-2">
+          <div className="mt-2 flex flex-row items-center">
+            <p className='text-sm'>{getTimeBetween(timeTaken)}</p>
             <CopyButton text={exam ? (showExam ? `${exam.title}\n\n${exam.text}` : exam.title) : text} />
           </div>
         )}
@@ -133,6 +134,23 @@ function CopyButton({ text }) {
       <span role="status">{status}</span>
     </div>
   );
+}
+
+function getTimeBetween(timeBetweenInt) {
+  if(!timeBetweenInt) return ""
+
+  let days = Math.floor(timeBetweenInt / (1000 * 60 * 60 * 24));
+  let hours = Math.floor((timeBetweenInt / (1000 * 60 * 60)) % 24);
+  let minutes = Math.floor((timeBetweenInt / 1000 / 60) % 60);
+  let seconds = Math.floor((timeBetweenInt / 1000) % 60);
+
+  days = (days) ? `${days}d, ` : "" // hopefully it never gets here lmao
+  hours = (hours) ? `${hours}h, ` : ""
+  minutes = (minutes) ? `${minutes}m, ` : ""
+  seconds = (seconds) ? `${seconds}s` : ""
+
+
+  return `${days}${hours}${minutes}${seconds}`
 }
 
 export default ChatMessage;

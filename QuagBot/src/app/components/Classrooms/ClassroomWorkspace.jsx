@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { UploadStatus, useUploadQueue } from '../Chat/UploadStatus';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
 import { createClassroom, joinClassroom, listClassrooms, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
+import StudentChats from './StudentChats';
+import ClassroomAnalytics from './ClassroomAnalytics';
 import { saveQuotaSettings } from './teacherSettingSaver';
 
 const CARD = 'rounded-card border border-border bg-surface p-space-4';
@@ -16,203 +16,41 @@ import { createClient } from '@/lib/supabase/client';
 function PublishActivity({ classroomId, onPublish }) {
   const [sources, setSources] = useState(null);
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [libraryRevision, setLibraryRevision] = useState(0);
-  const { uploads, startUpload, dismiss } = useUploadQueue();
-  const uploading = uploads.some(({ status }) => status === 'uploading');
+  const [student, setStudent] = useState(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch('/api/education-sources', { signal: controller.signal, cache: 'no-store' });
-        if (!response.ok) throw new Error('Could not load the shared education library.');
-        setSources(await response.json());
-      } catch (error) {
-        if (!controller.signal.aborted) setError(error.message);
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, [libraryRevision]);
-
-  async function submit(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    const source = sources.find(({ id }) => id === fields.get('source'));
-    const title = fields.get('title').trim();
-    const prompt = fields.get('prompt').trim();
-    if (!source || !title || !prompt || saving) return;
-    setSaving(true);
-    setError('');
-    try {
-      onPublish(await publishActivity(classroomId, { title, prompt, source }));
-      form.reset();
-    } catch (error) {
-      setError(error.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className={`${CARD} space-y-3`}>
-      <h2 className="font-semibold">Publish a reading activity</h2>
-      <label className="block text-sm">Title
-        <input name="title" maxLength={120} required className={INPUT} />
-      </label>
-      <label className="block text-sm">Reading source
-        <select name="source" required disabled={!sources?.length} className={INPUT} defaultValue="">
-          <option value="" disabled>{sources ? 'Choose a source' : error ? 'Library unavailable' : 'Loading sources…'}</option>
-          {sources?.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-        </select>
-      </label>
-      <details className="text-sm">
-        <summary className="cursor-pointer font-medium">Upload a PDF to the shared education library</summary>
-        <p className="mt-2 text-text-muted">Shared PDFs are available to everyone using the education corpus.</p>
-        <input type="file" accept=".pdf,application/pdf" multiple disabled={uploading} aria-label="Upload shared education PDFs"
-          className="mt-2 max-w-full"
-          onChange={(event) => {
-            const files = Array.from(event.currentTarget.files);
-            event.currentTarget.value = '';
-            void startUpload(files, () => setLibraryRevision((value) => value + 1));
-          }} />
-        <UploadStatus uploads={uploads} onDismiss={dismiss} />
-      </details>
-      {sources?.length === 0 && <p className="text-sm text-text-muted">The education library has no sources yet.</p>}
-      <label className="block text-sm">Prompt
-        <textarea name="prompt" rows={3} maxLength={4000} required className={INPUT} />
-      </label>
-      {error && <p role="alert" className="text-sm text-error">{error}</p>}
-      <button type="submit" disabled={saving || !sources?.length} className={buttonPrimary}>
-        {saving ? 'Publishing…' : 'Publish activity'}
-      </button>
-    </form>
-  );
-}
-
-function StudentActivity({ activity, progress, onProgress }) {
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  async function submit(event) {
-    event.preventDefault();
-    const answer = new FormData(event.currentTarget).get('response').trim();
-    if (!answer || saving) return;
-    setSaving(true);
-    setError('');
-    try {
-      onProgress(await recordActivity(activity.id, answer));
-    } catch (error) {
-      setError(error.message);
-    } finally {
-      setSaving(false);
-    }
-  }
+    let active = true;
+    listClassroomRoster(classroomId)
+      .then((students) => { if (active) setRoster(students); })
+      .catch((error) => { if (active) setError(error.message); });
+    return () => { active = false; };
+  }, [classroomId]);
 
   return (
     <>
-      <p className="text-sm text-text-muted">{progress?.submitted_at ? 'Submitted' : progress ? 'Started' : 'Not started'}</p>
-      <Link href={`/activity-chat/${activity.id}`} className="inline-block text-sm font-medium underline">
-        Open activity in QuagBot
-      </Link>
-      <form onSubmit={submit} className="space-y-2">
-        <label className="block text-sm">Your response
-          <textarea id={`activity-response-${activity.id}`} name="response" defaultValue={progress?.response ?? ''} rows={3} maxLength={4000} required className={INPUT} />
-        </label>
-        {error && <p role="alert" className="text-sm text-error">{error}</p>}
-        <button type="submit" disabled={saving} className={buttonPrimary}>
-          {saving ? 'Submitting…' : progress?.submitted_at ? 'Update response' : 'Submit response'}
-        </button>
-      </form>
+      <section className={CARD}>
+        <h3 className="font-semibold">Roster{roster && <span className="text-sm text-text-muted"> ({roster.length})</span>}</h3>
+        {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
+        {!roster && !error && <p role="status" className="mt-2 text-sm">Loading roster…</p>}
+        {roster?.length === 0 && <p className="mt-2 text-sm text-text-muted">Share the join code with students to build your roster.</p>}
+        {roster?.length > 0 && (
+          <>
+            <p className="mt-1 text-xs text-text-muted">Click a student to see their chats and practice exams.</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {roster.map((s) => (
+                <li key={s.student_id}>
+                  <button type="button" aria-pressed={student?.student_id === s.student_id} onClick={() => setStudent(s)}
+                    className="w-full rounded-card border border-border px-3 py-1 text-left hover:bg-navbar-bg aria-pressed:border-accent">
+                    {s.display_name ?? 'Unnamed student'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+      {student && <StudentChats key={student.student_id} student={student} classId={classroomId} onClose={() => setStudent(null)} />}
     </>
-  );
-}
-
-function ClassroomDetails({ classroom, teacher, targetActivityId }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    loadClassroom(classroom.id, teacher)
-      .then((value) => { if (active) setData(value); })
-      .catch((error) => { if (active) setError(error.message); });
-    return () => { active = false; };
-  }, [classroom.id, teacher]);
-
-  useEffect(() => {
-    if (!data?.activities.some(({ id }) => id === targetActivityId)) return;
-    const response = document.getElementById(`activity-response-${targetActivityId}`);
-    response?.focus();
-  }, [data?.activities, targetActivityId]);
-
-  function recordProgress(progress) {
-    setData((current) => ({
-      ...current,
-      progress: [...current.progress.filter((row) => row.activity_id !== progress.activity_id), progress],
-    }));
-  }
-
-  return (
-    <section className="min-w-0 space-y-4">
-      <div>
-        <h2 className="text-xl font-semibold break-words">{classroom.name}</h2>
-        {teacher && <p className="mt-1 text-sm">Join code <code className="rounded bg-navbar-bg px-2 py-1 font-semibold">{classroom.join_code}</code></p>}
-      </div>
-      {error && <p role="alert" className="text-error">{error}</p>}
-      {!data && !error && <p role="status">Loading classroom…</p>}
-      {data && (
-        <>
-          {teacher && (
-            <>
-              <section className={CARD}>
-                <h3 className="font-semibold">Roster <span className="text-sm text-text-muted">({data.roster.length})</span></h3>
-                {data.roster.length ? (
-                  <ul className="mt-2 list-inside list-disc text-sm">
-                    {data.roster.map((student) => <li key={student.student_id}>{student.display_name}</li>)}
-                  </ul>
-                ) : <p className="mt-2 text-sm text-text-muted">Share the join code with students to build your roster.</p>}
-              </section>
-              <PublishActivity classroomId={classroom.id} onPublish={(activity) => {
-                setData((current) => ({ ...current, activities: [activity, ...current.activities] }));
-              }} />
-            </>
-          )}
-          <h3 className="font-semibold">Reading activities</h3>
-          {!data.activities.length && <p className="text-sm text-text-muted">No reading activities have been published.</p>}
-          {data.activities.map((activity) => {
-            const progress = data.progress.filter(({ activity_id }) => activity_id === activity.id);
-            const byStudent = new Map(progress.map((row) => [row.student_id, row]));
-            return (
-              <article key={activity.id} className={`${CARD} space-y-2`}>
-                <h4 className="font-semibold break-words">{activity.title}</h4>
-                <p className="text-sm text-text-muted break-words">{activity.source_title}</p>
-                <p className="whitespace-pre-wrap break-words">{activity.prompt}</p>
-                {teacher ? (
-                  <details className="mt-3">
-                    <summary className="w-fit cursor-pointer text-sm font-medium">
-                      {progress.filter(({ submitted_at }) => submitted_at).length} of {data.roster.length} submitted
-                    </summary>
-                    <ul className="mt-2 divide-y divide-border text-sm">
-                      {data.roster.map((student) => {
-                        const entry = byStudent.get(student.student_id);
-                        return (
-                          <li key={student.student_id} className="py-2">
-                            <p>{student.display_name} · {entry?.submitted_at ? 'Submitted' : entry ? 'Started' : 'Not started'}</p>
-                            {entry?.response && <p className="whitespace-pre-wrap break-words text-text-muted">{entry.response}</p>}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </details>
-                ) : <StudentActivity activity={activity} progress={progress[0]} onProgress={recordProgress} />}
-              </article>
-            );
-          })}
-        </>
-      )}
-    </section>
   );
 }
 

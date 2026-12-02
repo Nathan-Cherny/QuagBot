@@ -5,10 +5,11 @@ import Link from 'next/link';
 import ChatInput from './ChatInput';
 import SuggestedQuestions from './SuggestedQuestions';
 import ChatExport from './ChatExport';
+import ChatScope from './ChatScope';
 
 const HEADER_ACTION = 'inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-card text-text hover:bg-navbar-bg focus-visible:outline-2 focus-visible:outline-important-border';
 
-function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoading, streamingText, streamProgress, onSend, onNewChat, responseStyle, error, onRetry, onOpenHistory, onOpenSettings, practiceExamAction, storageError, ready = true, sendDisabled = false, title = 'New chat', date, maintenance = false, cooldownSeconds = 0, syncLoading = false, syncPending = false, syncError }) {
+function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoading, streamingText, streamProgress, onSend, onNewChat, responseStyle, error, onRetry, onOpenHistory, onOpenSettings, practiceExamAction, storageError, ready = true, sendDisabled = false, title = 'New chat', date, maintenance = false, cooldownSeconds = 0, syncLoading = false, syncPending = false, syncError, scopeUserId, classId, onClassChange, scopeLocked }) {
   const composerRef = useRef(null);
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
@@ -83,6 +84,7 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
         </div>
         <ChatExport key={title + ':' + (messages[0]?.id ?? '')} title={title} messages={messages} disabled={!ready || isLoading} onOpenSettings={onOpenSettings} practiceExamAction={practiceExamAction} />
       </header>
+      {ready && onClassChange && <ChatScope key={scopeUserId} userId={scopeUserId} classId={classId} onChange={onClassChange} locked={scopeLocked} />}
       {(maintenance || cooldownSeconds > 0 || !ready || storageError || syncLoading || syncPending || syncError) && (
       <div className="border-b border-border px-space-4 py-space-2 text-xs text-text-muted">
         {maintenance && <p role="status" className="mt-space-2 font-medium">QuagBot is running with limited capabilities while our AI service is temporarily unavailable. You can keep chatting, though some questions may need to wait.</p>}
@@ -109,7 +111,7 @@ function ChatWindow({ messages, initialDocument, activity, activityNotice, isLoa
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 [overflow-anchor:none]" ref={scrollRef}>
           <div ref={contentRef} className={`mx-auto flex w-full max-w-3xl flex-col gap-6 pb-4 ${showStarters ? 'min-h-full' : ''}`}>
             {visibleMessages.map((message) => (
-              <ChatMessage key={message.id} role={message.role} text={message.text} linkedDocument={message.linkedDocument} citations={message.citations} sources={message.sources} matchPercent={message.matchPercent} responseStyle={responseStyle} />
+              <ChatMessage key={message.id} role={message.role} text={message.text} linkedDocument={message.linkedDocument} citations={message.citations} sources={message.sources} matchPercent={message.matchPercent} responseStyle={responseStyle} timeTaken={message.timeTaken} />
             ))}
 
             {showStarters && (

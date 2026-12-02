@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import { authenticatedRoute } from '@/lib/ai-route';
-import { createAIConversation, listAIConversations } from '@/lib/ai-backend.mjs';
+import { listAIConversations } from '@/lib/ai-backend.mjs';
+import { addConversationClasses, createScopedConversation } from '@/lib/class-chat.mjs';
 
-export const POST = authenticatedRoute(async (request, body, userId) => {
+export const POST = authenticatedRoute(async (request, body, userId, _context, supabase) => {
   const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : 'New chat';
-  const conversation = await createAIConversation({ userId, title, signal: request.signal });
+  const conversation = await createScopedConversation(supabase, { userId, classId: body.classId, title, signal: request.signal });
   return NextResponse.json(conversation, { status: 201 });
 });
 
-export const GET = authenticatedRoute(async (request, _body, userId) => {
+export const GET = authenticatedRoute(async (request, _body, userId, _context, supabase) => {
   const conversations = await listAIConversations({ userId, signal: request.signal });
-  return NextResponse.json(conversations, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json(await addConversationClasses(supabase, userId, conversations), { headers: { 'Cache-Control': 'private, no-store' } });
 });
