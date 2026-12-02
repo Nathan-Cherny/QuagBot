@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/client";
 
-async function getJSON(url) {
-  const res = await fetch(url, { cache: "no-store" });
+async function requestJSON(url, { method = "GET", signal } = {}) {
+  const res = await fetch(url, { method, cache: "no-store", signal });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error ?? "Request failed.");
   return data;
@@ -16,11 +16,13 @@ export async function fetchClassStudents() {
 
 
 export function fetchStudentConversations(studentId) {
-  return getJSON(`/api/teacher/students/${encodeURIComponent(studentId)}/conversations`);
+  return requestJSON(`/api/teacher/students/${encodeURIComponent(studentId)}/conversations`);
 }
 
-export function fetchStudentMessages(studentId, conversationId) {
-  return getJSON(
-    `/api/teacher/students/${encodeURIComponent(studentId)}/conversations/${encodeURIComponent(conversationId)}/messages`
+// Resolves to { summary, truncated }. summary is null when the chat has no messages.
+export function fetchConversationSummary(studentId, conversationId, { signal } = {}) {
+  return requestJSON(
+    `/api/teacher/students/${encodeURIComponent(studentId)}/conversations/${encodeURIComponent(conversationId)}/summary`,
+    { method: "POST", signal }
   );
 }
