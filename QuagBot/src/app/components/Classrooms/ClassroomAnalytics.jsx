@@ -161,8 +161,6 @@ export default function ClassroomAnalytics({ classroomId }) {
     return () => controller.abort();
   }, [classroomId, attempt]);
 
-  console.log(JSON.stringify(data))
-
   const summary = useMemo(() => (data ? summarizeAnalytics(data, range) : null), [data, range]);
 
   function retry() {

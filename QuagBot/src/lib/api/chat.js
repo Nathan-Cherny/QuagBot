@@ -114,7 +114,6 @@ export async function sendConversationMessage({ conversationId, classId, title, 
 }
 
 export async function listConversations(options) {
-  console.log("test")
   const data = await request('/api/conversations', options);
   if (!Array.isArray(data)) throw new Error('Conversation history could not be loaded.');
   return data;

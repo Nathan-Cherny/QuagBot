@@ -34,12 +34,14 @@ export async function getClassConversationIds(supabase, { classId, studentId }) 
   validateClassId(classId);
   const { data, error } = await supabase.from('classroom_conversations').select('conversation_id')
     .eq('class_id', classId).eq('student_id', studentId);
-  if (error) throw new AIError('Could not load class chats.', 503);
+  console.log(JSON.stringify(error))
+  if (error) throw new AIError(`Could not load class chats. ${JSON.stringify(error)}`, 503);
   return new Set(data.map(({ conversation_id }) => conversation_id));
 }
 
 export async function listClassConversations(supabase, { classId, studentId, signal },
   list = listAIConversations) {
+    console.log("test1")
   const ids = await getClassConversationIds(supabase, { classId, studentId });
   if (!ids.size) return [];
   const conversations = await list({ userId: studentId, signal });

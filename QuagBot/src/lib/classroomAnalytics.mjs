@@ -93,7 +93,7 @@ export async function collectStudentActivity({ listConversations, listMessages, 
   const recent = (await listConversations())
     .filter((chat) => (Date.parse(chat.updated_at ?? chat.created_at) || 0) >= cutoff)
     .sort((a, b) => (Date.parse(b.updated_at ?? b.created_at) || 0) - (Date.parse(a.updated_at ?? a.created_at) || 0));
-  const conversations = recent.slice(0, MAX_CONVERSATIONS_PER_STUDENT);
+    const conversations = recent.slice(0, MAX_CONVERSATIONS_PER_STUDENT);
   const loaded = await mapLimit(conversations, concurrency, async (chat) => ({
     created_at: chat.created_at,
     records: await listMessages(chat.id),

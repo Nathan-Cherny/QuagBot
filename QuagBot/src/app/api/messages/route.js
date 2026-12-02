@@ -22,7 +22,11 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
     signal: request.signal,
   };
 
+  console.log(JSON.stringify(options))
+
   const { data, error: quotaError } = await supabase.rpc('consume_chat_message').single();
+
+  console.log(`${JSON.stringify(data)}\n\n${JSON.stringify(quotaError)}`)
   
   // Keep deployments without the quota migration compatible during rollout.
   if (quotaError && quotaError.code !== 'PGRST202') {
