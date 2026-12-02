@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
-import { createClassroom, joinClassroom, listClassrooms, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
+import { createClassroom, joinClassroom, listClassrooms,  listClassroomRoster, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
 import StudentChats from './StudentChats';
 import ClassroomAnalytics from './ClassroomAnalytics';
 import { saveQuotaSettings } from './teacherSettingSaver';
@@ -13,8 +13,8 @@ const INPUT = `${authInput} w-full`;
 
 import { createClient } from '@/lib/supabase/client';
 
-function PublishActivity({ classroomId, onPublish }) {
-  const [sources, setSources] = useState(null);
+function ClassroomRoster({ classroomId }) {
+  const [roster, setRoster] = useState(null);
   const [error, setError] = useState('');
   const [student, setStudent] = useState(null);
 
@@ -54,7 +54,7 @@ function PublishActivity({ classroomId, onPublish }) {
   );
 }
 
-function ClassroomSettings({teacher, userId, onClose }) {
+function ClassroomSettings({ teacher, userId, onClose }) {
   const [dailyLimit, setDailyLimit] = useState(0);
   const [datesTillReset, setDatesTillReset] = useState(0);
   const [automaticReset, setAutomaticReset] = useState(false);
@@ -110,7 +110,7 @@ function ClassroomSettings({teacher, userId, onClose }) {
       deadlock_flag: deadlockFlag,
       warning_flag: false,
     };
-    
+
     try {
       await saveQuotaSettings(update);
       setSavedMessage('Settings saved.');
@@ -309,9 +309,8 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                   title="Classroom settings"
                   aria-expanded={settingsOpen}
                   onClick={() => setSettingsOpen((prev) => !prev)}
-                  className={`inline-flex items-center justify-center rounded-card border p-1.5 hover:bg-navbar-bg ${
-                    settingsOpen ? 'border-accent bg-navbar-bg' : 'border-border'
-                  }`}
+                  className={`inline-flex items-center justify-center rounded-card border p-1.5 hover:bg-navbar-bg ${settingsOpen ? 'border-accent bg-navbar-bg' : 'border-border'
+                    }`}
                 >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
@@ -336,12 +335,12 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                   onClose={() => setSettingsOpen(false)}
                 />
               )}
-              <ClassroomDetails
-                key={`${classroom.id}:${revision}`}
-                classroom={classroom}
-                teacher={teacher}
-                targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null}
-              />
+              {teacher && (
+                <>
+                  <ClassroomAnalytics key={`analytics:${classroom.id}:${revision}`} classroomId={classroom.id} />
+                  <ClassroomRoster key={`${classroom.id}:${revision}`} classroomId={classroom.id} />
+                </>
+              )}
             </div>
           )}
           {classrooms?.length === 0 && <p className="text-sm text-text-muted">{teacher ? 'Create a classroom to get a join code.' : 'Enter a join code from your teacher.'}</p>}
