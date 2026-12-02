@@ -3,15 +3,18 @@
 import { useEffect, useState } from 'react';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
-import { createClassroom, joinClassroom, listClassrooms, listClassroomRoster } from '@/lib/classrooms';
-import ClassroomAnalytics from './ClassroomAnalytics';
+import { createClassroom, joinClassroom, listClassrooms, loadClassroom, publishActivity, recordActivity } from '@/lib/classrooms';
 import StudentChats from './StudentChats';
+import ClassroomAnalytics from './ClassroomAnalytics';
+import { saveQuotaSettings } from './teacherSettingSaver';
 
 const CARD = 'rounded-card border border-border bg-surface p-space-4';
 const INPUT = `${authInput} w-full`;
 
-function ClassroomRoster({ classroomId }) {
-  const [roster, setRoster] = useState(null);
+import { createClient } from '@/lib/supabase/client';
+
+function PublishActivity({ classroomId, onPublish }) {
+  const [sources, setSources] = useState(null);
   const [error, setError] = useState('');
   const [student, setStudent] = useState(null);
 
@@ -51,12 +54,177 @@ function ClassroomRoster({ classroomId }) {
   );
 }
 
-export default function ClassroomWorkspace({ teacher = false, userId, initialClassroomId = null }) {
+function ClassroomSettings({teacher, userId, onClose }) {
+  const [dailyLimit, setDailyLimit] = useState(0);
+  const [datesTillReset, setDatesTillReset] = useState(0);
+  const [automaticReset, setAutomaticReset] = useState(false);
+  const [warningThreshold, setWarningThreshold] = useState(0);
+  const [warningReset, setWarningReset] = useState(0);
+  const [deadlockFlag, setDeadlockFlag] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [savedMessage, setSavedMessage] = useState('');
+
+  useEffect(() => {
+    if (!userId) return;
+    const supabase = createClient();
+
+    async function loadSettings() {
+      const { data, error: fetchError } = await supabase
+        .from('profiles')
+        .select('daily_limit, dates_till_reset, automaticreset, warning_threshold, warningreset, deadlock_flag')
+        .eq('id', userId)
+        .maybeSingle();
+
+      if (fetchError) {
+        setError(fetchError.message);
+        return;
+      }
+      if (data) {
+        setDailyLimit(data.daily_limit ?? 0);
+        setDatesTillReset(data.dates_till_reset ?? 0);
+        setAutomaticReset(Boolean(data.automaticreset));
+        setWarningThreshold(data.warning_threshold ?? 0);
+        setWarningReset(data.warningreset ?? 0);
+        setDeadlockFlag(Boolean(data.deadlock_flag));
+      }
+    }
+
+    loadSettings();
+  }, [userId]);
+
+  async function handleSave(event) {
+    event.preventDefault();
+    if (saving) return;
+
+    setSaving(true);
+    setError('');
+    setSavedMessage('');
+
+    const update = {
+      daily_limit: Number(dailyLimit),
+      dates_till_reset: Number(datesTillReset),
+      automaticreset: automaticReset,
+      warning_threshold: Number(warningThreshold),
+      warningreset: Number(warningReset),
+      deadlock_flag: deadlockFlag,
+      warning_flag: false,
+    };
+    
+    try {
+      await saveQuotaSettings(update);
+      setSavedMessage('Settings saved.');
+    } catch (err) {
+      setError(err.message || 'Could not save settings.');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section className={`${CARD} mb-4 space-y-4`}>
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">Classroom settings</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-sm text-text-muted hover:underline"
+        >
+          Close
+        </button>
+      </div>
+      {teacher ? (
+        <form onSubmit={handleSave} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm">
+              Total message count
+              <input
+                type="number"
+                min={0}
+                value={dailyLimit}
+                onChange={(e) => setDailyLimit(e.target.value)}
+                required
+                className={INPUT}
+              />
+            </label>
+            <label className="block text-sm">
+              Days until message reset
+              <input
+                type="number"
+                min={0}
+                value={datesTillReset}
+                onChange={(e) => setDatesTillReset(e.target.value)}
+                required
+                className={INPUT}
+              />
+            </label>
+            <label className="block text-sm">
+              Warning threshold (messages left)
+              <input
+                type="number"
+                min={0}
+                value={warningThreshold}
+                onChange={(e) => setWarningThreshold(e.target.value)}
+                required
+                className={INPUT}
+              />
+            </label>
+            <label className="block text-sm">
+              Days until warning resets
+              <input
+                type="number"
+                min={0}
+                value={warningReset}
+                onChange={(e) => setWarningReset(e.target.value)}
+                required
+                className={INPUT}
+              />
+            </label>
+          </div>
+          <div className="space-y-2 pt-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={automaticReset}
+                onChange={(e) => setAutomaticReset(e.target.checked)}
+              />
+              Enable automatic message reset
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={deadlockFlag}
+                onChange={(e) => setDeadlockFlag(e.target.checked)}
+              />
+              Block messages when limit reach 0
+            </label>
+          </div>
+          {error && (
+            <p role="alert" className="text-sm text-error">
+              {error}
+            </p>
+          )}
+          {savedMessage && (
+            <p role="status" className="text-sm text-text-muted">
+              {savedMessage}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <button type="submit" disabled={saving} className={buttonPrimary}>
+              {saving ? 'Saving…' : 'Save settings'}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}
+export default function ClassroomWorkspace({ teacher = false, userId, initialClassroomId = null, targetActivityId = null }) {
   const [classrooms, setClassrooms] = useState(null);
   const [selected, setSelected] = useState(initialClassroomId);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const classroom = classrooms?.find(({ id }) => id === selected) ?? classrooms?.[0];
 
   useEffect(() => {
@@ -66,6 +234,11 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
       .catch((error) => { if (active) setError(error.message); });
     return () => { active = false; };
   }, [teacher, userId]);
+
+  // Reset settings panel when switching classrooms
+  useEffect(() => {
+    setSettingsOpen(false);
+  }, [classroom?.id]);
 
   async function submitClass(event) {
     event.preventDefault();
@@ -120,20 +293,56 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
             )}
           </aside>
           {classroom && (
-            <section className="min-w-0 space-y-4">
-              <h2 className="break-words text-xl font-semibold">{classroom.name}</h2>
-              {teacher && (
-                <>
-                  <p className="text-sm">Join code <code className="rounded bg-navbar-bg px-2 py-1 font-semibold">{classroom.join_code}</code></p>
-                  <button type="button" onClick={() => setRevision((value) => value + 1)}
-                    className="rounded-card border border-border px-3 py-1 text-sm hover:bg-navbar-bg">
-                    Refresh
-                  </button>
-                  <ClassroomAnalytics key={`analytics:${classroom.id}:${revision}`} classroomId={classroom.id} />
-                  <ClassroomRoster key={`${classroom.id}:${revision}`} classroomId={classroom.id} />
-                </>
+            <div className="min-w-0">
+              {/* Action bar with Refresh and Settings buttons */}
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRevision((value) => value + 1)}
+                  className="rounded-card border border-border px-3 py-1 text-sm hover:bg-navbar-bg"
+                >
+                  Refresh classroom
+                </button>
+                <button
+                  type="button"
+                  aria-label="Classroom settings"
+                  title="Classroom settings"
+                  aria-expanded={settingsOpen}
+                  onClick={() => setSettingsOpen((prev) => !prev)}
+                  className={`inline-flex items-center justify-center rounded-card border p-1.5 hover:bg-navbar-bg ${
+                    settingsOpen ? 'border-accent bg-navbar-bg' : 'border-border'
+                  }`}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              {settingsOpen && (
+                <ClassroomSettings
+                  teacher={teacher}
+                  userId={userId}
+                  onClose={() => setSettingsOpen(false)}
+                />
               )}
-            </section>
+              <ClassroomDetails
+                key={`${classroom.id}:${revision}`}
+                classroom={classroom}
+                teacher={teacher}
+                targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null}
+              />
+            </div>
           )}
           {classrooms?.length === 0 && <p className="text-sm text-text-muted">{teacher ? 'Create a classroom to get a join code.' : 'Enter a join code from your teacher.'}</p>}
         </div>

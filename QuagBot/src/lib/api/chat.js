@@ -11,10 +11,13 @@ async function request(path, { signal, body, method = 'GET', onUpdate } = {}) {
     cache: 'no-store',
     signal,
   });
-  const remaining = response.headers.get('X-QuagBot-Messages-Remaining');
-  if (remaining === '16' && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have 16 messages left today.' }));
+  const warning = response.headers.get('X-QuagBot-Message-Warning');
+  
+  //Need to test
+  if (warning === 'true' && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have reached the warning set by your teacher.' }));
   }
+  
   if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
     return readReplyStream(response, onUpdate);
   }

@@ -21,14 +21,19 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
     documentId: body.documentId,
     signal: request.signal,
   };
-  const { data: remaining, error: quotaError } = await supabase.rpc('consume_chat_message');
+
+  const { data, error: quotaError } = await supabase.rpc('consume_chat_message').single();
+  
   // Keep deployments without the quota migration compatible during rollout.
   if (quotaError && quotaError.code !== 'PGRST202') {
-    throw new AIError('Could not check your daily message limit. Please try again.', 503);
+    throw new AIError('Could not check your message limit. Please try again.', 503);
   }
-  if (remaining === -1) {
+
+  const { remaining, warning_flag, deadlock_flag } = data;
+
+  if (remaining === -1 && deadlock_flag) {
     return NextResponse.json({
-      error: 'You’ve used all 50 messages for today. Your limit resets at midnight UTC.',
+      error: 'You’ve used all messages for today set by the teacher.  Limit will reset based on the time the Teacher sets.',
       code: 'DAILY_MESSAGE_LIMIT',
     }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } });
   }
@@ -36,7 +41,11 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
   const response = request.headers.get('accept') === 'application/x-ndjson'
     ? streamReply(options)
     : NextResponse.json(await sendAIMessage(options));
-  if (Number.isInteger(remaining)) response.headers.set('X-QuagBot-Messages-Remaining', String(remaining));
+  
+  //This is not tested and has the possibility to not work
+  if (warning_flag) {
+    response.headers.set('X-QuagBot-Message-Warning', 'true');
+  }
   return response;
 });
 
