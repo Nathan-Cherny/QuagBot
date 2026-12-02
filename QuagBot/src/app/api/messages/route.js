@@ -22,7 +22,7 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
     signal: request.signal,
   };
 
-  const { data, error: quotaError } = await supabase.rpc('consume_chat_message');
+  const { data, error: quotaError } = await supabase.rpc('consume_chat_message').single();
   
   // Keep deployments without the quota migration compatible during rollout.
   if (quotaError && quotaError.code !== 'PGRST202') {
@@ -41,9 +41,8 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
   const response = request.headers.get('accept') === 'application/x-ndjson'
     ? streamReply(options)
     : NextResponse.json(await sendAIMessage(options));
-  if (Number.isInteger(remaining)) {
-    response.headers.set('X-QuagBot-Messages-Remaining', String(remaining));
-  }
+  
+  //This is not tested and has the possibility to not work
   if (warning_flag) {
     response.headers.set('X-QuagBot-Message-Warning', 'true');
   }
