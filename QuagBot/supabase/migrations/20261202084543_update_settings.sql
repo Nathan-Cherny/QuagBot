@@ -13,7 +13,6 @@ security definer
 set search_path = ''
 as $$
 begin
-  -- Verify the caller is a teacher AND owns this specific classroom
   if not exists (
     select 1
     from public.classrooms c
@@ -25,7 +24,6 @@ begin
     raise exception 'Unable to edit this classroom';
   end if;
 
-  -- Update ONLY students enrolled in this specific classroom
   update public.profiles
   set
     daily_limit = greatest(0, p_daily_limit),
@@ -34,14 +32,23 @@ begin
     automaticreset = p_automaticreset,
     warning_threshold = p_warning_threshold,
     warningreset = p_warningreset,
-    deadlock_flag = p_deadlock_flag,
-    warning_flag = false
+    deadlock_flag = p_deadlock_flag
   where role = 'student'
     and id in (
       select user_id
       from public.classroom_members
       where class_id = p_classroom_id
     );
+
+  update public.profiles
+  set
+    daily_limit = greatest(0, p_daily_limit),
+    dates_till_reset = p_dates_till_reset,
+    automaticreset = p_automaticreset,
+    warning_threshold = p_warning_threshold,
+    warningreset = p_warningreset,
+    deadlock_flag = p_deadlock_flag
+  where id = auth.uid();
 end;
 $$;
 

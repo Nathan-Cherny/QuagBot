@@ -108,7 +108,6 @@ function ClassroomSettings({ teacher, userId, classroomId, onClose }) {
       warning_threshold: Number(warningThreshold),
       warningreset: Number(warningReset),
       deadlock_flag: deadlockFlag,
-      warning_flag: false,
     };
 
     try {
@@ -293,6 +292,7 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
             )}
           </aside>
           {classroom && (
+            
             <div className="min-w-0">
               {/* Action bar with Refresh and Settings buttons */}
               <div className="mb-3 flex flex-wrap items-center gap-2">
