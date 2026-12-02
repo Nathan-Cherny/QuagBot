@@ -1,4 +1,5 @@
 create or replace function public.update_global_quota_settings(
+  p_classroom_id uuid,
   p_daily_limit integer,
   p_dates_till_reset integer,
   p_automaticreset boolean,
@@ -15,10 +16,10 @@ begin
   if not exists (
     select 1
     from public.profiles
-    where id = auth.uid()
+    WHERE id = p_classroom_id AND teacher_id = auth.uid()
       and role = 'teacher'
   ) then
-    raise exception 'Only teachers can update global quota settings';
+    raise exception 'Unable to edit this classroom';
   end if;
 
   update public.profiles
@@ -29,8 +30,12 @@ begin
     automaticreset = p_automaticreset,
     warning_threshold = p_warning_threshold,
     warningreset = p_warningreset,
-    deadlock_flag = p_deadlock_flag,
-  where id is not null;
+    deadlock_flag = p_deadlock_flag
+  Where id in (
+    SELECT student_id
+    FROM classroom_members
+    WHERE classroom_id = p_classroom_id
+  );
 end;
 $$;
 

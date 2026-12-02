@@ -54,7 +54,7 @@ function PublishActivity({ classroomId, onPublish }) {
   );
 }
 
-function ClassroomSettings({teacher, userId, onClose }) {
+function ClassroomSettings({teacher, userId, classroomId, onClose }) {
   const [dailyLimit, setDailyLimit] = useState(0);
   const [datesTillReset, setDatesTillReset] = useState(0);
   const [automaticReset, setAutomaticReset] = useState(false);
@@ -112,7 +112,7 @@ function ClassroomSettings({teacher, userId, onClose }) {
     };
     
     try {
-      await saveQuotaSettings(update);
+      await saveQuotaSettings(classroomId, update);
       setSavedMessage('Settings saved.');
     } catch (err) {
       setError(err.message || 'Could not save settings.');
@@ -333,6 +333,7 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                 <ClassroomSettings
                   teacher={teacher}
                   userId={userId}
+                  classroomId={classroom.id}
                   onClose={() => setSettingsOpen(false)}
                 />
               )}
