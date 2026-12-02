@@ -13,6 +13,5 @@ export default async function StudentClassrooms({ searchParams }) {
   if (profile?.role === 'teacher') redirect('/teacherdash');
   const target = await searchParams;
   return <ClassroomWorkspace userId={userId}
-    initialClassroomId={isDocumentId(target.classroom) ? target.classroom : null}
-    targetActivityId={isDocumentId(target.activity) ? target.activity : null} />;
+    initialClassroomId={isDocumentId(target.classroom) ? target.classroom : null} />;
 }

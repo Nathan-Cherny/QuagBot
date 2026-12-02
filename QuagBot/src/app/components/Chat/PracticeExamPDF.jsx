@@ -121,8 +121,6 @@ export function GeneratePracticeExam({ onSend, messages, disabled }) {
                 const basicPrompt = `Generate a short practice exam based on the content of the following conversation. ${settingsprompt} The questions should not be about the conversation itself; more about the topics discussed in the conversation.\n\n${EXAM_FORMAT_INSTRUCTIONS}\n`
                 const finalprompt = `${basicPrompt}\n${messageTotalText}`
 
-                console.log(finalprompt)
-
                 onSend(finalprompt, false, true)
                 setIsOpen(false)
               }}>Create</button>

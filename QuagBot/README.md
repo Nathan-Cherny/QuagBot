@@ -37,7 +37,7 @@ answers from appearing in another chat.
 After sign-in, the page loads the per-account browser cache immediately and merges
 `GET /conversations` into it. Opening an AI-backed chat fetches
 `GET /conversations/{id}/messages` while cached messages remain visible. Only
-education conversations are listed. The catalog syncs automatically after sign-in; messages refresh when a conversation
+education conversations are listed. The catalog syncs automatically after sign-in and when the window regains focus; messages refresh when a conversation
 is opened. There are no manual sync or refresh controls.
 
 Sync preserves local chat IDs, renamed titles, unsent questions, fallback answers,
@@ -57,13 +57,30 @@ questions are disabled while the selected chat's messages are being restored.
 
 Renames are saved in the browser. Deleting a server-backed conversation
 permanently removes the conversation, messages, and account-based sharing on
-AI Infra. Conversations saved only in the browser are deleted locally. Public
+AI Infra. On another browser, the next sync removes a cached chat when it is
+missing from the catalog and its message endpoint returns 404. Conversations
+saved only in the browser are deleted locally. Public
 snapshot links contain their own copy, so deleting a conversation leaves those
 links accessible. Local fallback answers, unsent questions, and
 practice-only chats are not uploaded by history synchronization; only messages
 already stored by AI Infra can be restored on another device. Cached history and
 appearance preferences remain in user-scoped localStorage. A damaged cache is
 not overwritten; conversations can still be loaded into memory from the backend.
+
+## Teacher dashboard summaries
+
+Teachers see an AI summary of each student chat, not the student's messages. Clicking a
+chat calls `POST /api/teacher/students/{studentId}/conversations/{conversationId}/summary`.
+The route checks `teacher_can_view`, reads the saved messages on the server, and builds one
+request from them (`src/lib/conversationSummary.mjs`): student and bot turns are shortened and
+passed as quoted JSON, and the bot is told to summarize without quoting. Only the summary is
+returned to the browser; no teacher route returns raw student messages.
+
+The request runs in a temporary conversation owned by the **teacher**, which is deleted
+afterwards, so it never appears in the student's chat history or counts toward their limit.
+It does not use the teacher's daily `consume_chat_message` quota. Chats too long for one
+request are summarized from their most recent turns. The dashboard keeps summaries in memory
+per chat version, so reopening an unchanged chat makes no new AI request.
 
 ## Documents
 

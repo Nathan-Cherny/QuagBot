@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addSavedChatContext, mergeConversationCatalog, restoreMessages } from '../src/lib/historySync.mjs';
+import { addSavedChatContext, findMissingConversations, mergeConversationCatalog, restoreMessages } from '../src/lib/historySync.mjs';
 
 const remote = { id: 'server-1', title: 'Washington', updated_at: '2026-11-03T12:00:00Z' };
 const user = { id: 'u1', role: 'user', text: 'Who was Washington?' };
@@ -164,4 +164,27 @@ test('restores retrieved passages and match percentage into existing or fresh hi
   assert.deepEqual(restoreMessages(records, cached).messages, [{
     ...cached[0], backendMessageId: 'answer', sources, matchPercent: 73,
   }]);
+});
+
+test('cross-browser sync removes only absent conversations confirmed missing by the server', async () => {
+  const browserOnly = { id: 'practice', content: [user] };
+  const omitted = { ...local, id: 'omitted', backendConversationId: 'omitted' };
+  const unavailable = { ...local, id: 'unavailable', backendConversationId: 'unavailable' };
+  const listed = { ...local, id: 'listed', backendConversationId: 'listed' };
+  const cached = [local, browserOnly, omitted, unavailable, listed];
+  const catalog = [{ ...remote, id: 'listed' }];
+  const checked = [];
+  const missing = await findMissingConversations(cached, catalog, async (id) => {
+    checked.push(id);
+    if (id === remote.id) throw Object.assign(new Error('Missing'), { status: 404 });
+    if (id === 'unavailable') throw Object.assign(new Error('Unavailable'), { status: 503 });
+    return [];
+  });
+
+  assert.deepEqual(checked, [remote.id, 'omitted', 'unavailable']);
+  assert.deepEqual([...missing], [remote.id]);
+  assert.deepEqual(
+    mergeConversationCatalog(cached, [...catalog, remote], missing).map(({ id }) => id),
+    ['practice', 'omitted', 'unavailable', 'listed'],
+  );
 });
