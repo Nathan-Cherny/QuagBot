@@ -212,6 +212,45 @@ function ClassroomDetails({ classroom, teacher, targetActivityId }) {
     </section>
   );
 }
+/*
+function ClassroomSettings({ classroom, teacher, onUpdate, onDelete, onClose }) {
+  const [name, setName] = useState(classroom.name);
+  const [allowLateSubmissions, setAllowLateSubmissions] = useState(
+    classroom.allow_late_submissions ?? true
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  async function handleSave(event) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || saving) return;
+
+    setSaving(true);
+    setError('');
+    try {
+      // Replace with your actual API helper from '@/lib/classrooms'
+      // const updated = await updateClassroom(classroom.id, {
+      //   name: trimmed,
+      //   allow_late_submissions: allowLateSubmissions,
+      // });
+      onUpdate({
+        ...classroom,
+        name: trimmed,
+        allow_late_submissions: allowLateSubmissions,
+      });
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Could not save settings.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+
+}
+*/
 
 export default function ClassroomWorkspace({ teacher = false, userId, initialClassroomId = null, targetActivityId = null }) {
   const [classrooms, setClassrooms] = useState(null);
@@ -219,6 +258,7 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const classroom = classrooms?.find(({ id }) => id === selected) ?? classrooms?.[0];
 
   useEffect(() => {
@@ -228,6 +268,11 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
       .catch((error) => { if (active) setError(error.message); });
     return () => { active = false; };
   }, [teacher, userId]);
+
+  // Reset settings panel when switching classrooms
+  useEffect(() => {
+    setSettingsOpen(false);
+  }, [classroom?.id]);
 
   async function submitClass(event) {
     event.preventDefault();
@@ -283,11 +328,63 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
           </aside>
           {classroom && (
             <div className="min-w-0">
-              <button type="button" onClick={() => setRevision((value) => value + 1)}
-                className="mb-3 rounded-card border border-border px-3 py-1 text-sm hover:bg-navbar-bg">
-                Refresh classroom
-              </button>
-              <ClassroomDetails key={`${classroom.id}:${revision}`} classroom={classroom} teacher={teacher} targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null} />
+              {/* Action bar with Refresh and Settings buttons */}
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRevision((value) => value + 1)}
+                  className="rounded-card border border-border px-3 py-1 text-sm hover:bg-navbar-bg"
+                >
+                  Refresh classroom
+                </button>
+                <button
+                  type="button"
+                  aria-label="Classroom settings"
+                  title="Classroom settings"
+                  aria-expanded={settingsOpen}
+                  onClick={() => setSettingsOpen((prev) => !prev)}
+                  className={`inline-flex items-center justify-center rounded-card border p-1.5 hover:bg-navbar-bg ${
+                    settingsOpen ? 'border-accent bg-navbar-bg' : 'border-border'
+                  }`}
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                    aria-hidden="true"
+                  >
+                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              {settingsOpen && (
+                <ClassroomSettings
+                  classroom={classroom}
+                  teacher={teacher}
+                  onClose={() => setSettingsOpen(false)}
+                  onUpdate={(updated) => {
+                    setClassrooms((items) =>
+                      items.map((item) => (item.id === updated.id ? updated : item))
+                    );
+                  }}
+                  onDelete={(deletedId) => {
+                    setClassrooms((items) => items.filter((item) => item.id !== deletedId));
+                    setSettingsOpen(false);
+                  }}
+                />
+              )}
+              <ClassroomDetails
+                key={`${classroom.id}:${revision}`}
+                classroom={classroom}
+                teacher={teacher}
+                targetActivityId={classroom.id === initialClassroomId ? targetActivityId : null}
+              />
             </div>
           )}
           {classrooms?.length === 0 && <p className="text-sm text-text-muted">{teacher ? 'Create a classroom to get a join code.' : 'Enter a join code from your teacher.'}</p>}
