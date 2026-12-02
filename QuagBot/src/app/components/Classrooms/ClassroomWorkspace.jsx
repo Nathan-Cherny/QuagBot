@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import PageWrapper from '../Layout/PageWrapper';
 import { authInput, buttonPrimary, pageTitle } from '../ui/styles';
 import { createClassroom, joinClassroom, listClassrooms, listClassroomRoster } from '@/lib/classrooms';
+import ClassroomAnalytics from './ClassroomAnalytics';
 import StudentChats from './StudentChats';
 
 const CARD = 'rounded-card border border-border bg-surface p-space-4';
@@ -126,8 +127,9 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
                   <p className="text-sm">Join code <code className="rounded bg-navbar-bg px-2 py-1 font-semibold">{classroom.join_code}</code></p>
                   <button type="button" onClick={() => setRevision((value) => value + 1)}
                     className="rounded-card border border-border px-3 py-1 text-sm hover:bg-navbar-bg">
-                    Refresh roster
+                    Refresh
                   </button>
+                  <ClassroomAnalytics key={`analytics:${classroom.id}:${revision}`} classroomId={classroom.id} />
                   <ClassroomRoster key={`${classroom.id}:${revision}`} classroomId={classroom.id} />
                 </>
               )}
