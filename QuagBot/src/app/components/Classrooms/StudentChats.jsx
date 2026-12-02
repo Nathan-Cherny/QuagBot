@@ -12,7 +12,7 @@ function formatDate(value) {
 
 // Teacher view of one student's chats. Teachers see an AI summary of each chat,
 // never the student's individual messages.
-export default function StudentChats({ student, onClose }) {
+export default function StudentChats({ student, classId, onClose }) {
   const [chats, setChats] = useState(null);
   const [error, setError] = useState('');
   const [openChat, setOpenChat] = useState(null);
@@ -24,11 +24,11 @@ export default function StudentChats({ student, onClose }) {
 
   useEffect(() => {
     let active = true;
-    fetchStudentConversations(student.student_id)
+    fetchStudentConversations(student.student_id, classId)
       .then((items) => { if (active) setChats(items); })
       .catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [student.student_id]);
+  }, [student.student_id, classId]);
 
   const chatId = openChat?.id;
   const summaryKey = openChat ? `${openChat.id}:${openChat.updated_at ?? ''}` : null;
@@ -39,11 +39,11 @@ export default function StudentChats({ student, onClose }) {
     if (!needsSummary) return;
     // Aborting on chat switch also cancels the server-side AI request.
     const controller = new AbortController();
-    fetchConversationSummary(student.student_id, chatId, { signal: controller.signal })
+    fetchConversationSummary(student.student_id, chatId, { signal: controller.signal, classId })
       .then((data) => setSummaries((prev) => ({ ...prev, [summaryKey]: data })))
       .catch((err) => { if (!controller.signal.aborted) setSummaryError(err.message); });
     return () => controller.abort();
-  }, [needsSummary, summaryKey, chatId, student.student_id, attempt]);
+  }, [needsSummary, summaryKey, chatId, student.student_id, classId, attempt]);
 
   function open(chat) {
     setSummaryError('');

@@ -2,6 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteConversation, listMessages, sendConversationMessage, sendMessage } from '../src/lib/api/chat.js';
 
+test('a missing Class conversation reconnects with the same classroom scope', async (t) => {
+  const classId = '00000000-0000-4000-8000-000000000002';
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path === '/api/conversations') {
+      assert.equal(JSON.parse(options.body).classId, classId);
+      return Response.json({ id: 'replacement' });
+    }
+    const body = JSON.parse(options.body);
+    if (body.conversationId === 'missing') return Response.json({ error: 'Missing' }, { status: 404 });
+    return Response.json({ reply: 'Answer' });
+  });
+  await sendConversationMessage({
+    conversationId: 'missing', classId, title: 'Class', message: 'Follow-up',
+    priorMessages: [], onLink() {},
+  });
+});
+
 test('message loading and sending preserve HTTP 404 for missing conversations', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ error: 'Conversation unavailable.' }), {
     status: 404, headers: { 'Content-Type': 'application/json' },

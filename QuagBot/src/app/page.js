@@ -41,6 +41,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
   const [font, setFont] = useState(DEFAULT_PREFERENCES.font);
   const [fontColor, setFontColor] = useState(DEFAULT_PREFERENCES.fontColor);
   const [activeChat, setActiveChat] = useState(null);
+  const [selectedClassId, setSelectedClassId] = useState(null);
   const [chats, setChats] = useState([]);
   const [storageKey, setStorageKey] = useState(null);
   const [storageError, setStorageError] = useState(null);
@@ -75,6 +76,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
   }, []);
 
   const startNewChat = useCallback(() => {
+    setSelectedClassId(null);
     setShowActivityDraft(false);
     setInitialDocument(null);
     messageRequest.current?.abort();
@@ -210,6 +212,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
       setFailedQuestion(null);
       setRequestError(null);
       setActiveChat(null);
+      setSelectedClassId(null);
       setMessages([INITIAL_MESSAGE]);
       setChatVersion((version) => version + 1);
       const key = `quagbot:chats:v1:${user?.id ?? "guest"}`;
@@ -304,6 +307,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
         ...existing,
         backendConversationId:
           backendConversationId ?? existing?.backendConversationId ?? null,
+        classId: existing ? existing.classId ?? null : selectedClassId,
         id,
         title: existing?.title ?? title,
         content,
@@ -395,6 +399,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
     try {
       const result = await sendConversationMessage({
         conversationId: existingChat?.backendConversationId,
+        classId: existingChat ? existingChat.classId ?? null : selectedClassId,
         title: (existingChat?.title || text).slice(0, 80),
         message: outgoingText,
         documentId,
@@ -461,7 +466,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
       if (!controller.signal.aborted) {
         interrupted = receivedText;
         reveal.stop(interrupted);
-        if (error.code !== "DAILY_MESSAGE_LIMIT" && !documentId && !receivedText && ![400, 401, 404].includes(error.status)) {
+        if (error.code !== "DAILY_MESSAGE_LIMIT" && !documentId && !receivedText && ![400, 401, 403, 404].includes(error.status)) {
           const seconds = Math.min(86400, Math.max(30, error.retryAfter || 30));
           cooldownUntil.current = Date.now() + seconds * 1000;
           setCooldownSeconds(seconds);
@@ -640,6 +645,10 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
       </MobileHistory>
       <ChatWindow
         key={chatVersion}
+        scopeUserId={storageKey?.slice('quagbot:chats:v1:'.length)}
+        classId={activeChat ? chats.find((chat) => chat.id === activeChat)?.classId ?? null : selectedClassId}
+        onClassChange={setSelectedClassId}
+        scopeLocked={Boolean(activeChat) || isLoading}
         onNewChat={startNewChat}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}

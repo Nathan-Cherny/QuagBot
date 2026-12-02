@@ -27,6 +27,7 @@ export function mergeConversationCatalog(local, remote, hiddenIds = new Set()) {
       ...existing,
       id: existing?.id ?? `ai:${record.id}`,
       backendConversationId: record.id,
+      ...(Object.hasOwn(record, 'classId') && { classId: record.classId }),
       title: existing?.renamed ? existing.title : record.title,
       content: existing?.content ?? [],
       updatedAt: Math.max(existing?.updatedAt ?? 0, Date.parse(record.updated_at ?? record.created_at) || 0),

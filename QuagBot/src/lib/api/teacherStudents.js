@@ -15,8 +15,8 @@ export async function fetchClassStudents() {
 }
 
 
-export function fetchStudentConversations(studentId) {
-  return requestJSON(`/api/teacher/students/${encodeURIComponent(studentId)}/conversations`);
+export function fetchStudentConversations(studentId, classId) {
+  return requestJSON(`/api/teacher/students/${encodeURIComponent(studentId)}/conversations?classId=${encodeURIComponent(classId)}`);
 }
 
 // Resolves to daily message / practice exam / new chat counts per student for the last 30 days
@@ -28,9 +28,9 @@ export function fetchClassroomAnalytics(classroomId, { signal } = {}) {
 }
 
 // Resolves to { summary, truncated }. summary is null when the chat has no messages.
-export function fetchConversationSummary(studentId, conversationId, { signal } = {}) {
+export function fetchConversationSummary(studentId, conversationId, { signal, classId } = {}) {
   return requestJSON(
-    `/api/teacher/students/${encodeURIComponent(studentId)}/conversations/${encodeURIComponent(conversationId)}/summary`,
+    `/api/teacher/students/${encodeURIComponent(studentId)}/conversations/${encodeURIComponent(conversationId)}/summary?classId=${encodeURIComponent(classId)}`,
     { method: "POST", signal }
   );
 }
