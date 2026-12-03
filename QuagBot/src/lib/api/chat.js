@@ -15,7 +15,7 @@ async function request(path, { signal, body, method = 'GET', onUpdate } = {}) {
   
   //Need to test
   if (warning === 'true' && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have reached the warning set by your teacher.' }));
+    window.dispatchEvent(new CustomEvent('rate-limit-warning', { detail: 'You have reached your message warning.' }));
   }
   
   if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {

@@ -33,7 +33,7 @@ export const POST = authenticatedRoute(async (request, body, userId, _context, s
 
   if (remaining === -1 && deadlock_flag) {
     return NextResponse.json({
-      error: 'You’ve used all messages for today set by the teacher.  Limit will reset based on the time the Teacher sets.',
+      error: 'You’ve used all messages.  Limit will reset based on time (either set by teacher or default(one day)).',
       code: 'DAILY_MESSAGE_LIMIT',
     }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } });
   }
