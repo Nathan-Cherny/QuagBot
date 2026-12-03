@@ -146,7 +146,7 @@ function ClassroomSettings({ teacher, userId, classroomId, onClose }) {
               />
             </label>
             <label className="block text-sm">
-              Days until message reset
+              Daily Reset(days)
               <input
                 type="number"
                 min={0}
@@ -157,7 +157,7 @@ function ClassroomSettings({ teacher, userId, classroomId, onClose }) {
               />
             </label>
             <label className="block text-sm">
-              Warning threshold (messages left)
+              Low-message threshold
               <input
                 type="number"
                 min={0}
@@ -168,7 +168,7 @@ function ClassroomSettings({ teacher, userId, classroomId, onClose }) {
               />
             </label>
             <label className="block text-sm">
-              Days until warning resets
+              Warning Reset(days)
               <input
                 type="number"
                 min={0}
@@ -186,7 +186,7 @@ function ClassroomSettings({ teacher, userId, classroomId, onClose }) {
                 checked={automaticReset}
                 onChange={(e) => setAutomaticReset(e.target.checked)}
               />
-              Enable automatic message reset
+              Enable reset frequency
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -194,7 +194,7 @@ function ClassroomSettings({ teacher, userId, classroomId, onClose }) {
                 checked={deadlockFlag}
                 onChange={(e) => setDeadlockFlag(e.target.checked)}
               />
-              Block messages when limit reach 0
+              Lock chatbot when message limit is reached
             </label>
           </div>
           {error && (
