@@ -229,8 +229,9 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
   useEffect(() => {
     let active = true;
     listClassrooms(teacher, userId)
-      .then((items) => { if (active) setClassrooms(items); })
+      .then((items) => { if (active) setClassrooms(items);})
       .catch((error) => { if (active) setError(error.message); });
+    console.log(JSON.stringify())
     return () => { active = false; };
   }, [teacher, userId]);
 
@@ -338,6 +339,7 @@ export default function ClassroomWorkspace({ teacher = false, userId, initialCla
               )}
               {teacher && (
                 <>
+                <p className="text-sm mb-2">Join code <code className="rounded bg-navbar-bg px-2 py-1 font-semibold">{classroom.join_code}</code></p>
                   <ClassroomAnalytics key={`analytics:${classroom.id}:${revision}`} classroomId={classroom.id} />
                   <ClassroomRoster key={`${classroom.id}:${revision}`} classroomId={classroom.id} />
                 </>

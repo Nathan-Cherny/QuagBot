@@ -424,6 +424,7 @@ function Home({ activity, activityUserId, activityNotice } = {}) {
       if (controller.signal.aborted) return;
       let { reply } = result;
       const { citations, sources, retrieval_match_percent: matchPercent } = result;
+      // console.log(JSON.stringify(sources))
       if (typeof reply !== "string" || !reply.trim()) {
         throw new Error("Empty response");
       }
