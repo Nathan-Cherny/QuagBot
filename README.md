@@ -15,10 +15,13 @@ https://quagbot.onrender.com
 
 # Features #
 
-Everything below was added since the last release (the `prod` branch, November 19).
-
 ## Chat ##
-- **Streaming answers.** QuagBot's replies now appear as they are written instead of all at once.
+- **RAG System** Users can upload a prompt to QuagBot which will use pre-seeded data to formulate a response - QuagBot will NEVER reference a source that was not explicitly uploaded.
+- **Dynamic RAG System** Users can attach a PDF to a message. This PDF will be analyzed and, if applicable to the Revolutionary War and the users query, used as a part of the response. The AI will not reference the source if it is not relevant to the Revolutionary War.
+- **Practice Exams** Students can ask QuagBot, after enough questions are asked, to generate a practice exam based on the material that was discussed in the conversation. Users can customize the exam by selecting its difficulty on a level from 1-5, choose different types of questions in the exam, and select how many questions they'd like the exam to have.
+- **Chat Settings** Students can customize the appearance of QuagBot's chats, including its colors, font family and font size. They can also select a 'complexity level,' ranging from Elementary to College, of how robust they would like QuagBot to respond for added flexibility.
+- **Chat History** All conversations will be recorded and referenced at any point, across browsers. Once a user is signed in, when they log back in, they will be able to access all their conversations. Users can rename their conversations, which alongside the ability to search for conversations, allows users an added level of organization with QuagBot. Users can also sort their conversations, ranging from oldest to earliest, and vice versa. Users can also delete conversations.
+- **Share & Export** Chats can be shared and accessed via a publicly accessible link. By clicking on a conversation and selecting "Share" QuagBot will generate a publicly accessible link that displays the conversation. Users can also download the conversation as a txt file.
 - **Source citations.** Answers show which textbook sources were used, including the source file name and the matching excerpt.
 - **Chat visibility.** When starting a chat, students choose **Personal** (private from teachers) or one of their classes. Only class chats are visible to that class's teacher.
 - **Message limits.** Each account has a message limit. Students see a warning popup when they are running low and a clear message when they run out.
@@ -34,7 +37,7 @@ Everything below was added since the last release (the `prod` branch, November 1
 - **Two factor authentication.** Users can turn on TOTP two factor authentication from their profile and are asked for a code at login.
 - **About page.** A new page explains the project and the team.
 
-## Teacher dashboard (Feature 8) ##
+## Teacher dashboard ##
 - **Classrooms and join codes.** Teachers create classrooms and get a unique 5 character join code. Codes skip look alike characters such as O/0 and I/1.
 - **Joining a class.** Students join a classroom by entering the teacher's code. Wrong codes show an error, and only student accounts can join.
 - **Roster.** Teachers see the students in each class and can refresh the list.
@@ -46,9 +49,10 @@ Everything below was added since the last release (the `prod` branch, November 1
 # Bugs #
 
 ## Known bugs ##
+- **The "Export to PDF" feature sometimes fails.** If the chat history is longer than 50 messages, it can fail.
+- **The bot occasionally hallucinates citations.** If the uploaded PDF is blurry, it's difficult to extract the text and the bot can get confused. To mitigate this flaw, we've added a warning banner advising users to upload clear, text-based PDFs only.
 - **One unit test fails.** `npm test` passes 88 of 89 tests. The failing test, "preserves RAWBerry source metadata in both JSON replies and SSE completions," shows that source citations can be dropped from non streaming (JSON) replies. Streaming replies, which the chat uses by default, are not affected.
 - **`npm run lint` reports 6 errors.** Five are unescaped apostrophes on the About page. One is a `setState` call inside an effect in `ClassroomWorkspace.jsx`. Neither stops the app from building or running.
-- **Unused imports that do not exist.** `ClassroomWorkspace.jsx` imports `loadClassroom`, `publishActivity`, and `recordActivity` from `@/lib/classrooms`, but those functions are not defined. The build still succeeds because they are never used, but they should be removed.
 - **Message limit settings are per student, not per class.** Teacher settings are saved on each student's profile. A student in two classes gets whichever teacher saved settings last. Saving settings also resets every student's remaining count to the full limit and changes the teacher's own limit.
 - **Possible crash in the message limit check.** In `src/app/api/messages/route.js`, if `consume_chat_message` returns no row (for example, an account with no profile row), `data` is `null` and the route crashes instead of returning a clear error.
 - **Low message warning is not fully tested.** The `X-QuagBot-Message-Warning` header is marked "not tested" in the code.
