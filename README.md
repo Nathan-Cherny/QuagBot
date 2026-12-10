@@ -15,7 +15,53 @@ https://quagbot.onrender.com
 
 # Features #
 
+Everything below was added since the last release (the `prod` branch, November 19).
+
+## Chat ##
+- **Streaming answers.** QuagBot's replies now appear as they are written instead of all at once.
+- **Source citations.** Answers show which textbook sources were used, including the source file name and the matching excerpt.
+- **Chat visibility.** When starting a chat, students choose **Personal** (private from teachers) or one of their classes. Only class chats are visible to that class's teacher.
+- **Message limits.** Each account has a message limit. Students see a warning popup when they are running low and a clear message when they run out.
+- **Cross browser deletion.** Deleting a chat on one browser now removes it on every other browser the student uses.
+
+## Documents ##
+- **PDF uploads.** Students can upload their own PDFs from the chat box or from the new **Documents** page and see processing status.
+- **PDF previews.** Uploaded documents can be previewed in the app.
+- **Ask in chat.** A document's **Ask in chat** button starts a question about that file.
+
+## Accounts ##
+- **Teacher and student accounts.** Signup now asks for an account type. Teachers are sent to the Faculty Dashboard and students to chat. The role is set once at signup and cannot be changed by the user afterward.
+- **Two factor authentication.** Users can turn on TOTP two factor authentication from their profile and are asked for a code at login.
+- **About page.** A new page explains the project and the team.
+
+## Teacher dashboard (Feature 8) ##
+- **Classrooms and join codes.** Teachers create classrooms and get a unique 5 character join code. Codes skip look alike characters such as O/0 and I/1.
+- **Joining a class.** Students join a classroom by entering the teacher's code. Wrong codes show an error, and only student accounts can join.
+- **Roster.** Teachers see the students in each class and can refresh the list.
+- **Student chat summaries.** Teachers click a student to see their class chats, then open a chat to get an AI summary of it. Teachers never see the raw messages, and summaries do not appear in the student's history or use the student's messages.
+- **Usage analytics.** Teachers see class activity over 7, 14, or 30 days: active students, messages, practice exams, chats started, the busiest day, and messages by student per day.
+- **Message limit settings.** Teachers can set the message count, how many days until it resets, automatic reset, the warning threshold, and whether students are blocked once they run out.
+- **Access checks.** Teachers can only see students in their own classrooms. This is checked in the database on every request.
+
 # Bugs #
+
+## Known bugs ##
+- **One unit test fails.** `npm test` passes 88 of 89 tests. The failing test, "preserves RAWBerry source metadata in both JSON replies and SSE completions," shows that source citations can be dropped from non streaming (JSON) replies. Streaming replies, which the chat uses by default, are not affected.
+- **`npm run lint` reports 6 errors.** Five are unescaped apostrophes on the About page. One is a `setState` call inside an effect in `ClassroomWorkspace.jsx`. Neither stops the app from building or running.
+- **Unused imports that do not exist.** `ClassroomWorkspace.jsx` imports `loadClassroom`, `publishActivity`, and `recordActivity` from `@/lib/classrooms`, but those functions are not defined. The build still succeeds because they are never used, but they should be removed.
+- **Message limit settings are per student, not per class.** Teacher settings are saved on each student's profile. A student in two classes gets whichever teacher saved settings last. Saving settings also resets every student's remaining count to the full limit and changes the teacher's own limit.
+- **Possible crash in the message limit check.** In `src/app/api/messages/route.js`, if `consume_chat_message` returns no row (for example, an account with no profile row), `data` is `null` and the route crashes instead of returning a clear error.
+- **Low message warning is not fully tested.** The `X-QuagBot-Message-Warning` header is marked "not tested" in the code.
+- **Teacher share code on the profile page.** The profile page still shows a "Teacher share code" row that reads an old field and always says "Unavailable." Teachers should use the join code on the Faculty Dashboard instead.
+
+## Limitations ##
+- **Anyone can sign up as a teacher.** There is no teacher verification step.
+- **Signup role change is not in the migrations.** The `handle_new_user` change that sets `profiles.role` from the signup choice was applied directly in Supabase. Setting up a new database from `setup.sql` and `migrations/` alone will make every new account a student, so teachers will not be able to create classrooms until their role is changed by hand.
+- **Classroom activities are not in the UI.** The database tables for classroom activities exist, but the pages for them were removed and `/activity-chat` redirects to `/classrooms`.
+- **PDF specific answers are off.** Asking about one specific PDF is disabled (`NEXT_PUBLIC_PDF_CITATIONS_ENABLED=false`) until the AI backend supports it.
+- **Shared chat links cannot be revoked.** A shared link is a snapshot stored in the URL, so it cannot be updated or taken back.
+- **Retries can duplicate a backend turn.** If a response is lost and the question is retried, the AI backend may save the turn twice. The app does not show the question twice.
+- **The 30 second AI cooldown is a convenience, not a hard limit.** Real usage limits come from the database message limit.
 
 # How To Build #
 
