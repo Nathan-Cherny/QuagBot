@@ -6,9 +6,6 @@
 **G**enerator
 Bot
 
-<img src=".\quagbot\public\QuagBotLogo.png" alt="QuagBot is the best" width="200" />
-
-
 QuagBot is a dynamic RAG system that allows users to ask any question about the Revolutionary War and receive creditable answers with accredited, cited sources.
 
 https://quagbot.onrender.com
